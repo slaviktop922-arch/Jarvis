@@ -1,0 +1,74 @@
+name: Refresh dependency lockfiles
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CI: true
+
+jobs:
+  refresh-lockfiles:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Refresh npm lockfile using non-breaking audit fixes
+        working-directory: frontend
+        shell: bash
+        run: |
+          npm --version
+          npm audit fix --package-lock-only --ignore-scripts || true
+          npm install --package-lock-only --ignore-scripts
+
+      - name: Refresh Python lockfile and upgrade Transformers
+        shell: bash
+        run: |
+          uv --version
+          uv lock --upgrade-package transformers
+
+      - name: Report remaining dependency advisories
+        shell: bash
+        run: |
+          echo '=== npm audit ==='
+          (cd frontend && npm audit --omit=dev) || true
+          echo '=== Python lock entries ==='
+          uv tree --locked --depth 1 || true
+          echo '=== Pillow status ==='
+          grep -A3 -n '^name = "pillow"' uv.lock || true
+
+      - name: Package refreshed lockfiles
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p refreshed-lockfiles/frontend
+          cp uv.lock refreshed-lockfiles/uv.lock
+          cp frontend/package-lock.json refreshed-lockfiles/frontend/package-lock.json
+          cp pyproject.toml refreshed-lockfiles/pyproject.toml
+          cp frontend/package.json refreshed-lockfiles/frontend/package.json
+          cd refreshed-lockfiles
+          zip -r ../jarvis-refreshed-lockfiles.zip .
+
+      - name: Upload refreshed lockfiles
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-refreshed-lockfiles
+          path: jarvis-refreshed-lockfiles.zip
+          if-no-files-found: error
