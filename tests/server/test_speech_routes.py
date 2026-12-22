@@ -289,9 +289,52 @@ def test_synthesize_surfaces_backend_failure(mock_tts_backend):
 
     response = client.post("/v1/speech/synthesize", json={"text": "Hallo"})
 
-    assert response.status_code == 500
-    assert response.json()["detail"] == "Speech synthesis failed"
+    assert response.status_code == 502
+    assert response.json()["detail"] == "Speech synthesis provider failed"
 
+
+
+def test_synthesize_falls_back_when_provider_quota_is_exhausted(mock_tts_backend):
+    from openjarvis.speech.tts import TTSResult
+
+    class QuotaError(Exception):
+        status_code = 429
+
+    fallback = MagicMock()
+    fallback.backend_id = "fallback_tts"
+    fallback.synthesize.return_value = TTSResult(
+        audio=b"RIFFfallback", format="wav", duration_seconds=1.0,
+        voice_id="fallback-voice", sample_rate=24000,
+    )
+    mock_tts_backend.synthesize.side_effect = QuotaError("RESOURCE_EXHAUSTED")
+    client = _tts_app(mock_tts_backend)
+
+    with patch(
+        "openjarvis.speech._tts_discovery.get_tts_backend", return_value=fallback
+    ) as discover:
+        response = client.post("/v1/speech/synthesize", json={"text": "Hello"})
+
+    assert response.status_code == 200
+    assert response.content == b"RIFFfallback"
+    assert response.headers["x-voice-id"] == "fallback-voice"
+    discover.assert_called_once_with("", attempted={"mock_tts"})
+    assert client.app.state.tts_backend is fallback
+
+
+def test_synthesize_returns_clear_quota_error_without_fallback(mock_tts_backend):
+    class QuotaError(Exception):
+        status_code = 429
+
+    mock_tts_backend.synthesize.side_effect = QuotaError("RESOURCE_EXHAUSTED")
+    client = _tts_app(mock_tts_backend)
+
+    with patch(
+        "openjarvis.speech._tts_discovery.get_tts_backend", return_value=None
+    ):
+        response = client.post("/v1/speech/synthesize", json={"text": "Hello"})
+
+    assert response.status_code == 429
+    assert "no fallback TTS provider" in response.json()["detail"]
 
 def test_synthesize_offloads_backend_work(mock_tts_backend):
     from openjarvis.speech.tts import TTSResult
