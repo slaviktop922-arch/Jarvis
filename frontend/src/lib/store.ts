@@ -22,6 +22,11 @@ import { accountStorageKey } from './account-storage';
 
 export const DEFAULT_CHAT_MODEL = 'gemini-3.5-flash-lite';
 
+function panelsOpenByDefault(): boolean {
+  return typeof window === 'undefined'
+    || !window.matchMedia('(max-width: 767px)').matches;
+}
+
 export interface CachedConnector {
   connector_id: string;
   display_name: string;
@@ -319,8 +324,8 @@ export const useAppStore = create<AppState>((set, get) => {
     settings: loadSettings(),
 
     commandPaletteOpen: false,
-    sidebarOpen: true,
-    systemPanelOpen: true,
+    sidebarOpen: panelsOpenByDefault(),
+    systemPanelOpen: panelsOpenByDefault(),
 
     optInEnabled: localStorage.getItem(OPTIN_KEY) === 'true',
     optInDisplayName: localStorage.getItem(OPTIN_NAME_KEY) || '',

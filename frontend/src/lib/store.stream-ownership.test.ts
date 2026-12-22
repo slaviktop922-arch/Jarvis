@@ -31,6 +31,24 @@ async function freshStore() {
   return (await import('./store')).useAppStore;
 }
 
+describe('responsive panel defaults', () => {
+  it.each([
+    [390, false],
+    [1024, true],
+  ])('sets side panels for a %i px viewport', async (width, expectedOpen) => {
+    vi.stubGlobal('window', {
+      matchMedia: (query: string) => ({
+        matches: query === '(max-width: 767px)' && width <= 767,
+      }),
+    });
+
+    const store = await freshStore();
+
+    expect(store.getState().sidebarOpen).toBe(expectedOpen);
+    expect(store.getState().systemPanelOpen).toBe(expectedOpen);
+  });
+});
+
 describe('conversation stream ownership', () => {
   it('persists background stream updates without replacing the active messages', async () => {
     const store = await freshStore();
