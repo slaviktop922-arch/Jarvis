@@ -1190,8 +1190,64 @@ async def synthesize_speech(request: Request, body: SpeechSynthesizeRequest):
             output_format="wav",
         )
     except Exception as exc:
-        logger.exception("Speech synthesis failed")
-        raise HTTPException(status_code=500, detail="Speech synthesis failed") from exc
+        # Cloud TTS quotas can be exhausted even when a backend's health check
+        # succeeds. On a quota response, skip the failed backend and discover
+        # the next configured/available provider instead of returning a 500.
+        status_code = getattr(exc, "status_code", None)
+        error_text = str(exc).upper()
+        quota_exhausted = status_code == 429 or (
+            "RESOURCE_EXHAUSTED" in error_text
+            or "QUOTA EXCEEDED" in error_text
+            or "429" in error_text and "QUOTA" in error_text
+        )
+        if not quota_exhausted:
+            logger.exception("Speech synthesis failed")
+            raise HTTPException(status_code=502, detail="Speech synthesis provider failed") from exc
+
+        failed_backend_id = getattr(backend, "backend_id", "")
+        logger.warning(
+            "TTS backend %s exhausted its quota; trying a fallback provider",
+            failed_backend_id or "unknown",
+        )
+        try:
+            from openjarvis.speech._tts_discovery import get_tts_backend
+
+            fallback = await asyncio.to_thread(
+                get_tts_backend, "", attempted={failed_backend_id}
+            )
+            if fallback is None:
+                raise HTTPException(
+                    status_code=429,
+                    detail=(
+                        "The configured speech provider has reached its quota, "
+                        "and no fallback TTS provider is currently available. "
+                        "Text chat is still available; configure another TTS provider "
+                        "or retry after the provider quota resets."
+                    ),
+                )
+            fallback_voice_id, fallback_speed = _tts_voice_and_speed(request, fallback)
+            if body.speed is not None:
+                fallback_speed = body.speed
+            result = await asyncio.to_thread(
+                fallback.synthesize,
+                text,
+                voice_id=fallback_voice_id,
+                speed=fallback_speed,
+                output_format="wav",
+            )
+            # Keep the working provider for subsequent requests in this process.
+            request.app.state.tts_backend = fallback
+            request.app.state.tts_resolved = True
+            backend = fallback
+            voice_id = fallback_voice_id
+        except HTTPException:
+            raise
+        except Exception as fallback_exc:
+            logger.exception("Fallback speech synthesis failed")
+            raise HTTPException(
+                status_code=502,
+                detail="The primary TTS quota is exhausted and the fallback provider failed.",
+            ) from fallback_exc
 
     return Response(
         content=result.audio,
