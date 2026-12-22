@@ -51,6 +51,10 @@ describe('setModels', () => {
     ]);
 
     expect(useAppStore.getState().selectedModel).toBe('gemini-3.5-flash-lite');
+    expect(useAppStore.getState().settings.defaultModel).toBe('gemini-3.5-flash-lite');
+    expect(
+      JSON.parse(localStorage.getItem('openjarvis-settings') || '{}').defaultModel,
+    ).toBe('gemini-3.5-flash-lite');
   });
 
   it('prefers Gemini Flash over a stale saved model preference', async () => {
@@ -87,6 +91,18 @@ describe('setModels', () => {
     ]);
 
     expect(reloadedStore.getState().selectedModel).toBe('qwen3:8b');
+  });
+
+  it('saves model changes to the account active when the model is selected', async () => {
+    const { useAppStore } = await import('./store');
+
+    setActiveAccount('account-after-store-load');
+    useAppStore.getState().setSelectedModel('qwen3:8b');
+
+    const accountSettingsKey = accountStorageKey('openjarvis-settings');
+    expect(
+      JSON.parse(localStorage.getItem(accountSettingsKey) || '{}').defaultModel,
+    ).toBe('qwen3:8b');
   });
 
   it('keeps Gemini 3.5 Flash-Lite selected after reload and model discovery', async () => {

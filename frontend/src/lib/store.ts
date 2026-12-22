@@ -46,7 +46,6 @@ export interface AgentEvent {
 // ── localStorage persistence ──────────────────────────────────────────
 
 const CONVERSATIONS_KEY = accountStorageKey('openjarvis-conversations');
-const SETTINGS_KEY = accountStorageKey('openjarvis-settings');
 const OPTIN_KEY = accountStorageKey('openjarvis-optin');
 const OPTIN_NAME_KEY = accountStorageKey('openjarvis-display-name');
 const OPTIN_EMAIL_KEY = accountStorageKey('openjarvis-email');
@@ -142,7 +141,7 @@ function loadSettings(): Settings {
     timeZone: '',
   };
   try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
+    const raw = localStorage.getItem(accountStorageKey('openjarvis-settings'));
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
     const colorThemes: ColorTheme[] = [
@@ -165,7 +164,10 @@ function loadSettings(): Settings {
 }
 
 function saveSettings(settings: Settings): void {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  localStorage.setItem(
+    accountStorageKey('openjarvis-settings'),
+    JSON.stringify(settings),
+  );
 }
 
 // ── Store ─────────────────────────────────────────────────────────────
@@ -585,9 +587,14 @@ export const useAppStore = create<AppState>((set, get) => {
         ) {
           // Prefer a real chat model. If none exist, clear a bad/missing
           // selection rather than keeping an embed-only id that 400s on chat.
+          const settings = preferred && state.settings.defaultModel !== preferred
+            ? { ...state.settings, defaultModel: preferred }
+            : state.settings;
+          if (settings !== state.settings) saveSettings(settings);
           return {
             models: availableModels,
             selectedModel: preferred,
+            settings,
           };
         }
         return { models: availableModels };
