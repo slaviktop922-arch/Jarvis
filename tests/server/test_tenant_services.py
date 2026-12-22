@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 from openjarvis.core.paths import tenant_context
 from openjarvis.server.tenant_services import (
+    TenantContextRequiredError,
     TenantScopedAgentManager,
     TenantScopedMemoryBackend,
     TenantScopedMemoryService,
@@ -55,6 +56,20 @@ def test_agent_manager_is_cached_per_tenant_and_keeps_base_manager(
     assert len(created) == 2
     assert proxy.db_path == "base.db"
     proxy.close_tenant_managers()
+
+
+def test_agent_manager_requires_tenant_instead_of_falling_back(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENJARVIS_HOME", str(tmp_path / "jarvis"))
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    proxy = TenantScopedAgentManager(_FakeManager(), require_tenant=True)
+
+    assert proxy.for_request() is None
+    try:
+        proxy.list_agents()
+    except TenantContextRequiredError as exc:
+        assert "sign-in" in str(exc)
+    else:
+        raise AssertionError("tenant manager must not fall back to the base manager")
 
 
 def test_memory_backend_uses_separate_databases_per_tenant(tmp_path, monkeypatch):

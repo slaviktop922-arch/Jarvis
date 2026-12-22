@@ -13,8 +13,8 @@ from openjarvis.core.paths import get_config_dir, get_tenant_subject
 from openjarvis.server import google_auth_router
 from openjarvis.server.auth_middleware import AuthMiddleware, authenticate_websocket
 from openjarvis.server.auth_sessions import issue_session, verify_session
-from openjarvis.server.tenant_middleware import TenantContextMiddleware
 from openjarvis.server.sync_router import create_sync_router
+from openjarvis.server.tenant_middleware import TenantContextMiddleware
 
 _API_KEY = "test-openjarvis-key"
 
@@ -77,6 +77,12 @@ def _enable_google_auth(monkeypatch, tmp_path):
             yield get_tenant_subject() or "no-tenant"
 
         return StreamingResponse(body())
+
+    @app.get("/v1/managed-agents")
+    async def managed_agents():
+        if get_tenant_subject() is None:
+            return {"agents": None}
+        return {"agents": []}
 
     return TestClient(app, follow_redirects=False)
 
@@ -154,6 +160,22 @@ def test_google_auth_allows_api_key_without_account_session(monkeypatch, tmp_pat
 
     assert response.status_code == 200
     assert response.json()["user_id"] is None
+
+
+def test_managed_agent_routes_require_google_session(monkeypatch, tmp_path):
+    client = _enable_google_auth(monkeypatch, tmp_path)
+
+    unauthenticated = client.get(
+        "/v1/managed-agents",
+        headers={"Authorization": f"Bearer {_API_KEY}"},
+    )
+    assert unauthenticated.status_code == 401
+    assert unauthenticated.json()["detail"] == "Google sign-in required"
+
+    session = issue_session("google-user-agents", "agents@example.com", _API_KEY)
+    client.cookies.set("openjarvis_session", session)
+    authenticated = client.get("/v1/managed-agents")
+    assert authenticated.status_code == 200
 
 
 def test_google_auth_allows_api_key_only_websocket(monkeypatch, tmp_path):

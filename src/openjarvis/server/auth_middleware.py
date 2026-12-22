@@ -67,6 +67,15 @@ class AuthMiddleware(BaseHTTPMiddleware):
         )
         google_auth = google_auth_enabled(self._api_key)
         if (
+            google_auth
+            and session is None
+            and self._requires_google_session(request.url.path)
+        ):
+            return JSONResponse(
+                {"detail": "Google sign-in required"},
+                status_code=401,
+            )
+        if (
             self._api_key
             and not google_auth
             and self._requires_auth(request.url.path)
@@ -120,6 +129,18 @@ class AuthMiddleware(BaseHTTPMiddleware):
             or path in ("/openapi.json", "/docs", "/redoc")
             or path.startswith("/docs/")
             or path.startswith("/redoc/")
+        )
+
+    @staticmethod
+    def _requires_google_session(path: str) -> bool:
+        """Require a Google account for tenant-scoped Agent Manager routes."""
+        return (
+            path.startswith("/v1/managed-agents")
+            or path.startswith("/v1/templates")
+            or path.startswith("/v1/agents/")
+            or path.startswith("/v1/channels/sendblue")
+            or path.startswith("/v1/tools")
+            or path == "/v1/recommended-model"
         )
 
 

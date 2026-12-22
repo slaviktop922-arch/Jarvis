@@ -10,6 +10,12 @@ from typing import Any
 from openjarvis.core.paths import get_config_dir, get_tenant_subject
 
 
+class TenantContextRequiredError(RuntimeError):
+    """Raised when tenant-scoped data is accessed without an authenticated tenant."""
+
+    pass
+
+
 class TenantScopedAgentManager:
     """Route each authenticated account to its own persistent agent manager."""
 
@@ -48,10 +54,16 @@ class TenantScopedAgentManager:
                 self._tenant_managers[subject] = manager
             return manager
 
+    def for_request(self) -> Any:
+        """Resolve the account-specific manager for the active request context."""
+        return self._manager_for_request()
+
     def __getattr__(self, name: str) -> Any:
-        manager = self._manager_for_request()
+        manager = self.for_request()
         if manager is None:
-            raise AttributeError(name)
+            raise TenantContextRequiredError(
+                "Google sign-in is required for tenant-scoped agent operations"
+            )
         return getattr(manager, name)
 
     def close_tenant_managers(self) -> None:

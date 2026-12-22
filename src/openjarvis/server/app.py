@@ -252,6 +252,17 @@ def create_app(
         version="0.1.0",
     )
 
+    from fastapi.responses import JSONResponse
+
+    from openjarvis.server.tenant_services import TenantContextRequiredError
+
+    @app.exception_handler(TenantContextRequiredError)
+    async def tenant_context_required_handler(request, exc):
+        return JSONResponse(
+            {"detail": "Google sign-in required"},
+            status_code=401,
+        )
+
     from fastapi.middleware.cors import CORSMiddleware
 
     # Allow deployments to pin the exact browser origins via
