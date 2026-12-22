@@ -3,6 +3,7 @@ package ai.jarviz.mobile;
 import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.webkit.PermissionRequest;
@@ -42,6 +43,9 @@ public class MainActivity extends AppCompatActivity {
         captureGoogleAuthCode(getIntent());
 
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        // Keep the edge-to-edge window dark behind the camera cutout/status area.
+        getWindow().setStatusBarColor(Color.rgb(7, 11, 17));
+        getWindow().setNavigationBarColor(Color.rgb(7, 11, 17));
 
         fileChooserLauncher = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), result -> {
@@ -65,12 +69,13 @@ public class MainActivity extends AppCompatActivity {
         );
 
         webView = new WebView(this);
+        webView.setBackgroundColor(Color.rgb(7, 11, 17));
         ViewCompat.setOnApplyWindowInsetsListener(webView, (view, windowInsets) -> {
-            Insets systemBars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
-            // Keep the input field above the keyboard while the bars are hidden.
+            // The app is immersive: do not reserve a phantom status-bar strip
+            // above the WebView. Only move content above the keyboard (IME).
             Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
-            view.setPadding(systemBars.left, systemBars.top, systemBars.right,
-                Math.max(systemBars.bottom, ime.bottom));
+            view.setPadding(0, 0, 0, windowInsets.isVisible(WindowInsetsCompat.Type.ime())
+                ? ime.bottom : 0);
             return windowInsets;
         });
         setContentView(webView);
@@ -171,6 +176,8 @@ public class MainActivity extends AppCompatActivity {
             WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         controller.setSystemBarsBehavior(
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        controller.setAppearanceLightStatusBars(false);
+        controller.setAppearanceLightNavigationBars(false);
         controller.hide(WindowInsetsCompat.Type.systemBars());
     }
 
