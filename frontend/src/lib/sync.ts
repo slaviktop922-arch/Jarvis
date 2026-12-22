@@ -61,10 +61,11 @@ function localState() {
   };
 }
 
-async function applyServerState(envelope: SyncEnvelope): Promise<void> {
+async function applyServerState(envelope: SyncEnvelope): Promise<boolean> {
   const state = envelope.state;
   const settingsKey = accountStorageKey('openjarvis-settings');
   const conversationsKey = accountStorageKey('openjarvis-conversations');
+  const currentSettings = useAppStore.getState().settings;
 
   const localSettings = (() => {
     try {
@@ -73,10 +74,19 @@ async function applyServerState(envelope: SyncEnvelope): Promise<void> {
       return {};
     }
   })();
+  const syncedDefaultModel = typeof state.settings?.defaultModel === 'string'
+    ? state.settings.defaultModel.trim()
+    : '';
+  const localDefaultModel =
+    (typeof localSettings.defaultModel === 'string' && localSettings.defaultModel.trim())
+    || currentSettings.defaultModel
+    || useAppStore.getState().selectedModel;
+  const preserveLocalModel = !syncedDefaultModel && Boolean(localDefaultModel);
 
   const mergedSettings: Settings = {
-    ...(useAppStore.getState().settings),
+    ...currentSettings,
     ...(state.settings || {}),
+    defaultModel: syncedDefaultModel || localDefaultModel,
     apiUrl: (typeof localSettings.apiUrl === 'string' ? localSettings.apiUrl : useAppStore.getState().settings.apiUrl),
     apiKey: (typeof localSettings.apiKey === 'string' ? localSettings.apiKey : useAppStore.getState().settings.apiKey),
   } as Settings;
@@ -114,6 +124,7 @@ async function applyServerState(envelope: SyncEnvelope): Promise<void> {
     revision: envelope.revision,
     localUpdatedAt: Date.now(),
   });
+  return preserveLocalModel;
 }
 
 export async function startCrossDeviceSync(): Promise<() => void> {
@@ -128,19 +139,20 @@ export async function startCrossDeviceSync(): Promise<() => void> {
   let stopped = false;
   let pushTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const pull = async () => {
-    if (stopped) return;
+  const pull = async (): Promise<boolean> => {
+    if (stopped) return false;
     const response = await apiFetch('/api/sync/state', {
       credentials: 'same-origin',
       cache: 'no-store',
     });
-    if (!response.ok) return;
+    if (!response.ok) return false;
     const envelope = await response.json() as SyncEnvelope | null;
-    if (!envelope) return;
+    if (!envelope) return false;
     const meta = readMeta();
     if (!meta.updatedAt || envelope.updatedAt > meta.updatedAt) {
-      await applyServerState(envelope);
+      return applyServerState(envelope);
     }
+    return false;
   };
 
   const push = async () => {
@@ -164,12 +176,12 @@ export async function startCrossDeviceSync(): Promise<() => void> {
     });
   };
 
-  await pull();
+  const localModelPreserved = await pull();
   const serverEnvelope = await apiFetch('/api/sync/state', {
     credentials: 'same-origin',
     cache: 'no-store',
   }).then((response) => response.ok ? response.json() as Promise<SyncEnvelope | null> : null).catch(() => null);
-  if (!serverEnvelope) await push();
+  if (!serverEnvelope || localModelPreserved) await push();
 
   const unsubscribe = useAppStore.subscribe(() => {
     const meta = readMeta();
