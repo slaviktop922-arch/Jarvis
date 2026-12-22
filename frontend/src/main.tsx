@@ -33,6 +33,16 @@ if (isJarvizAndroid) {
   document.documentElement.classList.add('jarviz-android');
 }
 
+// Android browser: hide the status and navigation bars. Browsers allow this
+// only after a tap, so each tap re-enters full screen if the user left it.
+if (!isJarvizAndroid && !window.__TAURI_INTERNALS__ && /Android/i.test(navigator.userAgent)) {
+  document.addEventListener('click', () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch(() => {});
+    }
+  });
+}
+
 const root = createRoot(document.getElementById('root')!);
 const ANDROID_HANDOFF_STORAGE_KEY = 'jarviz-google-handoff';
 
