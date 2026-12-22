@@ -4,6 +4,7 @@ import { advanceTypewriter, toSpeakableText } from './message-text';
 describe('advanceTypewriter', () => {
   it('reveals one Unicode character per tick', () => {
     expect(advanceTypewriter('Прив', 'Привет')).toBe('Приве');
+    expect(advanceTypewriter('Hi', 'Hi😀!')).toBe('Hi😀');
   });
 
   it('never advances past the target', () => {

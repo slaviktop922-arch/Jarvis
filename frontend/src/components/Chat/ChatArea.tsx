@@ -30,33 +30,77 @@ export function ChatArea() {
   const isCurrentChatStreaming = streamState.isStreaming && streamState.conversationId === activeId;
   const lastMessage = messages[messages.length - 1];
   const liveTarget = isCurrentChatStreaming && lastMessage?.role === 'assistant'
-    ? lastMessage.content
+    ? streamState.content
     : '';
   const [streamedDisplay, setStreamedDisplay] = useState('');
+  const [streamedMessageId, setStreamedMessageId] = useState<string | null>(null);
+  const streamedConversationId = useRef<string | null>(null);
   const streamedDisplayRef = useRef('');
+  const streamedMessageIdRef = useRef<string | null>(null);
   const liveTargetRef = useRef('');
   liveTargetRef.current = liveTarget;
+  const completedTargetRef = useRef('');
+  completedTargetRef.current = !isCurrentChatStreaming
+    && lastMessage?.role === 'assistant'
+    && streamedMessageIdRef.current === lastMessage.id
+    ? lastMessage.content
+    : '';
 
   useEffect(() => {
-    if (!isCurrentChatStreaming || !liveTarget.startsWith(streamedDisplayRef.current)) {
+    if (isCurrentChatStreaming && lastMessage?.role === 'assistant') {
+      if (
+        streamedConversationId.current !== activeId
+        || streamedMessageIdRef.current !== lastMessage.id
+      ) {
+        streamedConversationId.current = activeId;
+        streamedMessageIdRef.current = lastMessage.id;
+        streamedDisplayRef.current = '';
+        setStreamedDisplay('');
+        setStreamedMessageId(lastMessage.id);
+      }
+      return;
+    }
+
+    if (
+      streamedConversationId.current === activeId
+      && streamedMessageIdRef.current === lastMessage?.id
+      && lastMessage?.role === 'assistant'
+    ) {
+      return;
+    }
+
+    if (streamedConversationId.current !== activeId) {
+      streamedConversationId.current = activeId;
+      streamedMessageIdRef.current = null;
       streamedDisplayRef.current = '';
       setStreamedDisplay('');
+      setStreamedMessageId(null);
     }
-  }, [activeId, isCurrentChatStreaming, liveTarget]);
+  }, [activeId, isCurrentChatStreaming, lastMessage?.id, lastMessage?.role]);
 
   useEffect(() => {
-    if (!isCurrentChatStreaming) return;
+    if (!isCurrentChatStreaming && !completedTargetRef.current) return;
 
     const timer = window.setInterval(() => {
-      const target = liveTargetRef.current;
+      const target = isCurrentChatStreaming
+        ? liveTargetRef.current
+        : completedTargetRef.current;
       const current = streamedDisplayRef.current;
-      if (!target.startsWith(current) || target.length === current.length) return;
+      if (!target.startsWith(current)) {
+        streamedDisplayRef.current = '';
+        setStreamedDisplay('');
+        return;
+      }
+      if (target.length === current.length) {
+        if (!isCurrentChatStreaming) window.clearInterval(timer);
+        return;
+      }
       streamedDisplayRef.current = advanceTypewriter(current, target, 1);
       setStreamedDisplay(streamedDisplayRef.current);
     }, 40);
 
     return () => window.clearInterval(timer);
-  }, [isCurrentChatStreaming]);
+  }, [activeId, isCurrentChatStreaming, lastMessage?.id]);
 
   // Autoplay: speak a reply once it is finished, never while it streams -- a
   // partial sentence would be synthesized and then cut off by the next chunk.
@@ -263,14 +307,28 @@ export function ChatArea() {
             {messages.map((msg, i) => {
               const isLastAssistant =
                 i === messages.length - 1 && msg.role === 'assistant';
+              const isTypewriterMessage = isLastAssistant && (
+                isCurrentChatStreaming
+                || (
+                  streamedMessageId === msg.id
+                  && streamedConversationId.current === activeId
+                )
+              );
+              const displayText = streamedMessageIdRef.current === msg.id
+                && streamedConversationId.current === activeId
+                ? streamedDisplay
+                : '';
+              const isTyping = isTypewriterMessage && (
+                isCurrentChatStreaming || displayText !== msg.content
+              );
               return (
                 <MessageBubble
                   key={msg.id}
                   message={msg}
-                  isLive={isLastAssistant && isCurrentChatStreaming}
+                  isLive={isTyping}
                   displayContent={
-                    isLastAssistant && isCurrentChatStreaming
-                      ? streamedDisplay
+                    isTypewriterMessage
+                      ? displayText
                       : undefined
                   }
                 />
