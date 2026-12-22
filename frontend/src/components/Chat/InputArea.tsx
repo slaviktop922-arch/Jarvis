@@ -276,7 +276,8 @@ export function InputArea() {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = Math.min(el.scrollHeight, 200) + 'px';
+    const maxHeight = window.matchMedia('(max-width: 639px)').matches ? 96 : 200;
+    el.style.height = Math.min(el.scrollHeight, maxHeight) + 'px';
   }, [input]);
 
   const stopStreaming = useCallback(() => {
@@ -1082,7 +1083,7 @@ export function InputArea() {
   };
 
   return (
-    <div className="px-4 pb-4 pt-2" style={{ maxWidth: 'var(--chat-max-width)', margin: '0 auto', width: '100%' }}>
+    <div className="px-4 pb-4 pt-2 max-sm:px-3 max-sm:pb-2 max-sm:pt-1" style={{ maxWidth: 'var(--chat-max-width)', margin: '0 auto', width: '100%' }}>
       <div className="mb-2 flex flex-col gap-1">
         <div className="flex items-center gap-2">
           <button
@@ -1169,7 +1170,7 @@ export function InputArea() {
         </div>
       )}
       <div
-        className="flex items-center gap-2 rounded-2xl px-4 py-3 transition-shadow"
+        className="flex items-center gap-2 rounded-2xl px-4 py-3 transition-shadow max-sm:gap-1.5 max-sm:rounded-xl max-sm:px-2.5 max-sm:py-2"
         style={{
           background: 'var(--color-input-bg)',
           border: '1px solid var(--color-input-border)',
@@ -1201,8 +1202,8 @@ export function InputArea() {
           onKeyDown={handleKeyDown}
           placeholder={selectedModel ? (imageMode ? 'Describe the image to create...' : 'Message Jarvis...') : 'Pick a model first (⌘K)...'}
           rows={1}
-          className="flex-1 bg-transparent outline-none resize-none text-sm leading-relaxed"
-          style={{ color: 'var(--color-text)', maxHeight: '200px' }}
+          className="flex-1 bg-transparent outline-none resize-none text-sm leading-relaxed max-h-[200px] max-sm:max-h-[96px]"
+          style={{ color: 'var(--color-text)' }}
           readOnly={speechState === 'recording'}
           disabled={streamState.isStreaming || modelLoading}
         />
