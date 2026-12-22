@@ -73,11 +73,11 @@ def get_tts_backend(
 def voice_preferences(config: "JarvisConfig") -> tuple[str, str, float]:
     """Resolve ``(tts_backend, voice_id, speed)`` from *config*."""
     speech = getattr(config, "speech", None)
-    return (
-        getattr(speech, "tts_backend", "kokoro") or "kokoro",
-        getattr(speech, "voice_id", "") or "",
-        float(getattr(speech, "voice_speed", 1.0)),
-    )
+    preferred = getattr(speech, "tts_backend", "kokoro") or "kokoro"
+    voice_id = getattr(speech, "voice_id", "") or ""
+    if preferred == "kokoro" and not voice_id:
+        voice_id = default_voice_for("kokoro")
+    return preferred, voice_id, float(getattr(speech, "voice_speed", 1.0))
 
 
 __all__ = [

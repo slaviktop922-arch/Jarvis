@@ -41,6 +41,16 @@ def test_configured_voice_used_for_its_own_backend():
     assert speed == 1.0
 
 
+def test_empty_kokoro_voice_uses_male_default():
+    from openjarvis.speech._tts_discovery import voice_preferences
+
+    config = _Config(speech=_Speech(tts_backend="kokoro", voice_id=""))
+    preferred, voice_id, speed = voice_preferences(config)
+    assert preferred == "kokoro"
+    assert voice_id == "bm_george"
+    assert speed == 1.0
+
+
 @pytest.mark.parametrize(
     "other", ["google_tts", "openai_tts", "cartesia", "unknown"]
 )

@@ -46,6 +46,40 @@ function hasBrowserTts(): boolean {
     && 'SpeechSynthesisUtterance' in window;
 }
 
+function chooseMaleBrowserVoice(): SpeechSynthesisVoice | null {
+  if (!hasBrowserTts()) return null;
+  const voices = typeof window.speechSynthesis.getVoices === 'function'
+    ? window.speechSynthesis.getVoices()
+    : [];
+  if (!voices.length) return null;
+
+  const language = (navigator.language || 'en-US').toLowerCase();
+  const maleNames = /\b(male|man|david|daniel|alex|george|thomas|mark|richard|michael|john|ravi|fred|guy|harold|aaron|christopher|jorge|diego|carlos|juan|mikhail|dmitry|ivan)\b/i;
+  const femaleNames = /\b(female|woman|samantha|victoria|karen|susan|zira|anna|emma|sophie|alice|olivia|amy|jenny|helen|maria|tessa|serena|natalie|kate|katy)\b/i;
+
+  const ranked = voices
+    .map((voice) => {
+      const name = `${voice.name} ${voice.voiceURI}`.toLowerCase();
+      let score = 0;
+      if (maleNames.test(name)) score += 100;
+      if (femaleNames.test(name)) score -= 100;
+      if (voice.localService) score += 10;
+      if (voice.lang?.toLowerCase().startsWith(language.split('-')[0])) score += 20;
+      return { voice, score };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  return ranked[0].score > 0 ? ranked[0].voice : null;
+}
+
+function configureBrowserUtterance(utterance: SpeechSynthesisUtterance): void {
+  const maleVoice = chooseMaleBrowserVoice();
+  if (maleVoice) {
+    utterance.voice = maleVoice;
+  }
+  utterance.pitch = 0.92;
+}
+
 /** Only a stream ending in the active conversation may trigger autoplay. */
 export function shouldAutoplayFinishedReply(
   previousStreamingConversationId: string | null,
@@ -123,6 +157,7 @@ export function beginBrowserSpeechStream(
       let settled = false;
       utterance.lang = navigator.language || 'en-US';
       utterance.rate = 1.08;
+      configureBrowserUtterance(utterance);
       utterance.onstart = () => {
         if (mine !== token) return;
         onSpeaking();
@@ -205,6 +240,8 @@ function speakInBrowser(
   try {
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = navigator.language || 'en-US';
+    utterance.rate = 1.08;
+    configureBrowserUtterance(utterance);
     utterance.onend = () => {
       if (mine === token) set({ state: 'idle', speakingId: null });
     };

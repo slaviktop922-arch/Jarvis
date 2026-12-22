@@ -167,9 +167,11 @@ describe('shared voice output', () => {
   });
 
   it('falls back to browser speech when server synthesis fails', async () => {
-    const spoken: Array<{ text: string; lang: string }> = [];
+    const spoken: Array<{ text: string; lang: string; voice: string | null; pitch: number }> = [];
     class FakeUtterance {
       lang = '';
+      voice: SpeechSynthesisVoice | null = null;
+      pitch = 1;
       onend: (() => void) | null = null;
       onerror: (() => void) | null = null;
 
@@ -177,8 +179,17 @@ describe('shared voice output', () => {
     }
     const speechSynthesis = {
       cancel: vi.fn(),
+      getVoices: vi.fn(() => [
+        { name: 'Samantha', voiceURI: 'Samantha', lang: 'ru-RU', localService: true },
+        { name: 'Dmitry', voiceURI: 'Dmitry', lang: 'ru-RU', localService: true },
+      ]),
       speak: vi.fn((utterance: FakeUtterance) => {
-        spoken.push({ text: utterance.text, lang: utterance.lang });
+        spoken.push({
+          text: utterance.text,
+          lang: utterance.lang,
+          voice: utterance.voice?.name ?? null,
+          pitch: utterance.pitch,
+        });
       }),
     };
     vi.stubGlobal('window', {
@@ -192,7 +203,12 @@ describe('shared voice output', () => {
 
     await useTtsStore.getState().speak('m1', 'Привет, Джарвис');
 
-    expect(spoken).toEqual([{ text: 'Привет, Джарвис', lang: 'ru-RU' }]);
+    expect(spoken).toEqual([{
+      text: 'Привет, Джарвис',
+      lang: 'ru-RU',
+      voice: 'Dmitry',
+      pitch: 0.92,
+    }]);
     expect(useTtsStore.getState().state).toBe('speaking');
   });
 
