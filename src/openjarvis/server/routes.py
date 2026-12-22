@@ -723,14 +723,18 @@ def _request_trace_store(request: Request):
     """Use a tenant-specific trace database for authenticated web accounts."""
     from openjarvis.core.paths import get_config_dir, get_tenant_subject
 
-    subject = get_tenant_subject()
-    if not subject:
-        return getattr(request.app.state, "trace_store", None)
-
     scoped_store = getattr(request.app.state, "trace_store", None)
     resolve_for_request = getattr(scoped_store, "for_request", None)
     if callable(resolve_for_request):
+        # Resolve before dispatching blocking agent work to a worker thread.
+        # With API-key-only access in multi-user mode there is no tenant
+        # context, so traces must be omitted rather than passing the proxy
+        # into TraceCollector, where save() would fail with AttributeError.
         return resolve_for_request()
+
+    subject = get_tenant_subject()
+    if not subject:
+        return scoped_store
 
     stores = request.app.state.tenant_trace_stores
     lock = request.app.state.tenant_trace_store_lock

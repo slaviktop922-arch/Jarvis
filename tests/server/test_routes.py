@@ -2070,6 +2070,45 @@ def _traces_enabled_config(tmp_path):
 
 
 class TestTraceRecording:
+    def test_trace_store_proxy_is_resolved_before_worker_dispatch(self, tmp_path):
+        from types import SimpleNamespace
+
+        from openjarvis.core.paths import tenant_context
+        from openjarvis.server.routes import _request_trace_store
+        from openjarvis.server.tenant_services import TenantScopedTraceStore
+
+        config = _traces_enabled_config(tmp_path)
+        created = []
+
+        class Store:
+            def __init__(self, *, db_path):
+                self.db_path = str(db_path)
+                created.append(self)
+
+            def save(self, trace):
+                return trace
+
+        scoped_store = TenantScopedTraceStore(
+            None,
+            config,
+            store_factory=Store,
+            require_tenant=True,
+        )
+        request = SimpleNamespace(
+            app=SimpleNamespace(state=SimpleNamespace(trace_store=scoped_store))
+        )
+
+        # API-key-only access has no tenant. Never pass a proxy that raises
+        # AttributeError on save() into TraceCollector.
+        assert _request_trace_store(request) is None
+
+        with tenant_context("account-one"):
+            store = _request_trace_store(request)
+            assert store is created[0]
+            assert store.save("trace") == "trace"
+
+        assert len(created) == 1
+
     def test_agent_completion_creates_trace(self, tmp_path):
         """A non-streaming agent completion records exactly one trace.
 
