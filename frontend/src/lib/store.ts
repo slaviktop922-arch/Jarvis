@@ -23,8 +23,10 @@ import { accountStorageKey } from './account-storage';
 export const DEFAULT_CHAT_MODEL = 'gemini-3.5-flash-lite';
 
 function panelsOpenByDefault(): boolean {
-  return typeof window === 'undefined'
-    || !window.matchMedia('(max-width: 767px)').matches;
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return true;
+  }
+  return !window.matchMedia('(max-width: 767px)').matches;
 }
 
 export interface CachedConnector {
