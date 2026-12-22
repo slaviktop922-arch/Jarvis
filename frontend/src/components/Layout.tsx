@@ -4,7 +4,7 @@ import { ApprovalBell } from './ApprovalBell';
 import { Sidebar } from './Sidebar/Sidebar';
 import { SystemPulse } from './SystemPulse';
 import { useAppStore } from '../lib/store';
-import { checkApiAuthorization, checkHealth, isTauri } from '../lib/api';
+import { apiFetch, checkApiAuthorization, checkHealth, getBase, isTauri } from '../lib/api';
 
 export function Layout() {
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
@@ -20,7 +20,7 @@ export function Layout() {
 
   useEffect(() => {
     if (isTauri()) return;
-    fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store' })
+    apiFetch('/api/auth/session', { credentials: 'include', cache: 'no-store' })
       .then((response) => response.ok ? response.json() : null)
       .then((session: { enabled?: boolean; authenticated?: boolean } | null) => {
         setGoogleAuthEnabled(Boolean(session?.enabled));
@@ -47,6 +47,11 @@ export function Layout() {
 
   const navigate = useNavigate();
   const isJarvizAndroid = typeof window !== 'undefined' && window.location.hostname === 'appassets.androidplatform.net';
+  const isMobileViewport = typeof window !== 'undefined'
+    && (window.matchMedia?.('(max-width: 767px)').matches ?? false);
+  const googleLoginUrl = isJarvizAndroid
+    ? `${getBase().replace(/\/+$/, '')}/api/auth/google/start?client=android`
+    : '/api/auth/google/start';
 
   return (
     <div className="flex flex-col h-full w-full overflow-hidden relative" style={{ paddingTop: '3px' }}>
@@ -106,10 +111,10 @@ export function Layout() {
       {googleAuthEnabled && !googleAuthenticated && (
         <button
           type="button"
-          onClick={() => window.location.assign('/api/auth/google/start')}
+          onClick={() => window.location.assign(googleLoginUrl)}
           className="fixed top-4 z-[60] flex min-h-10 items-center gap-3 rounded-md px-3.5 text-sm font-medium cursor-pointer transition-[right,background-color,box-shadow] duration-200 hover:bg-[#f8faff] hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4285f4]"
           style={{
-            right: systemPanelOpen ? 296 : 16,
+            right: !isMobileViewport && systemPanelOpen ? 296 : 16,
             background: '#fff',
             border: '1px solid #dadce0',
             color: '#3c4043',

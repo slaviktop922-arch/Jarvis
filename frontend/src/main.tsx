@@ -6,7 +6,7 @@ import { BrowserRouter, HashRouter } from 'react-router';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GoogleLoginScreen } from './components/GoogleLoginScreen';
 import { accountStorageKey, setActiveAccount } from './lib/account-storage';
-import { initApiBase } from './lib/api';
+import { apiFetch, initApiBase } from './lib/api';
 import { initAnalytics } from './lib/analytics';
 import './index.css';
 
@@ -34,6 +34,7 @@ if (isJarvizAndroid) {
 }
 
 const root = createRoot(document.getElementById('root')!);
+const ANDROID_HANDOFF_STORAGE_KEY = 'jarviz-google-handoff';
 
 function renderLogin(
   message: string,
@@ -55,10 +56,17 @@ function renderLogin(
 
 async function bootstrap(): Promise<void> {
   await initApiBase();
-  if (!isJarvizAndroid && !window.__TAURI_INTERNALS__) {
+  if (isJarvizAndroid) {
     try {
-      const response = await fetch('/api/auth/session', {
-        credentials: 'same-origin',
+      await exchangeAndroidGoogleLogin();
+    } catch (error) {
+      console.error('Could not complete Google sign-in in the Android app', error);
+    }
+  }
+  if (!window.__TAURI_INTERNALS__) {
+    try {
+      const response = await apiFetch('/api/auth/session', {
+        credentials: 'include',
         cache: 'no-store',
       });
       if (response.status === 404) {
@@ -83,7 +91,7 @@ async function bootstrap(): Promise<void> {
       } else {
         setActiveAccount(null);
       }
-    } catch (error) {
+    } catch {
       setActiveAccount(null);
     }
   } else {
@@ -104,5 +112,46 @@ async function bootstrap(): Promise<void> {
     </StrictMode>,
   );
 }
+
+async function exchangeAndroidGoogleLogin(): Promise<void> {
+  const code = window.JarvizAndroid?.consumeGoogleAuthCode();
+  if (code) sessionStorage.setItem(ANDROID_HANDOFF_STORAGE_KEY, code);
+  const pendingCode = sessionStorage.getItem(ANDROID_HANDOFF_STORAGE_KEY);
+  if (!pendingCode) return;
+  const response = await apiFetch('/api/auth/google/mobile-exchange', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: pendingCode }),
+    credentials: 'include',
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    throw new Error(`Google sign-in handoff failed (${response.status})`);
+  }
+  sessionStorage.removeItem(ANDROID_HANDOFF_STORAGE_KEY);
+}
+
+function refreshAndroidSession(): void {
+  void exchangeAndroidGoogleLogin()
+    .then(async () => {
+      const response = await apiFetch('/api/auth/session', {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      if (!response.ok) {
+        throw new Error(`Authentication check failed (${response.status})`);
+      }
+      const session = await response.json() as { authenticated?: boolean; subject?: string | null };
+      setActiveAccount(session.authenticated && session.subject ? session.subject : null);
+    })
+    .catch((error: unknown) => {
+      console.error('Could not complete Google sign-in in the Android app', error);
+    });
+}
+
+window.addEventListener('jarviz:oauth-return', () => void refreshAndroidSession());
+window.addEventListener('focus', () => {
+  if (isJarvizAndroid) void refreshAndroidSession();
+});
 
 void bootstrap();

@@ -6,6 +6,8 @@ import hmac
 import logging
 import os
 import secrets
+import threading
+import time
 from urllib.parse import urlencode
 
 import httpx
@@ -25,6 +27,10 @@ _STATE_COOKIE = "openjarvis_google_oauth_state"
 _GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 _GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 _STATE_MAX_AGE = 600
+_MOBILE_HANDOFF_MAX_AGE = 120
+_MOBILE_HANDOFF_LIMIT = 256
+_mobile_handoffs: dict[str, tuple[str, float]] = {}
+_mobile_handoffs_lock = threading.Lock()
 
 
 def _secure_cookie(request: Request) -> bool:
@@ -63,6 +69,31 @@ def _verify_google_id_token(token: str, client_id: str) -> dict[str, object]:
     return claims
 
 
+def _issue_mobile_handoff(session_token: str) -> str:
+    now = time.monotonic()
+    with _mobile_handoffs_lock:
+        expired = [
+            code
+            for code, (_, expires_at) in _mobile_handoffs.items()
+            if expires_at <= now
+        ]
+        for code in expired:
+            del _mobile_handoffs[code]
+        while len(_mobile_handoffs) >= _MOBILE_HANDOFF_LIMIT:
+            _mobile_handoffs.pop(next(iter(_mobile_handoffs)))
+        code = secrets.token_urlsafe(32)
+        _mobile_handoffs[code] = (session_token, now + _MOBILE_HANDOFF_MAX_AGE)
+        return code
+
+
+def _consume_mobile_handoff(code: str) -> str | None:
+    with _mobile_handoffs_lock:
+        handoff = _mobile_handoffs.pop(code, None)
+    if handoff is None or handoff[1] <= time.monotonic():
+        return None
+    return handoff[0]
+
+
 def create_google_auth_router(api_key: str) -> APIRouter:
     """Create auth endpoints, disabled until multi-user isolation is enabled."""
     router = APIRouter(prefix="/api/auth", tags=["authentication"])
@@ -91,11 +122,13 @@ def create_google_auth_router(api_key: str) -> APIRouter:
         )
 
     @router.get("/google/start")
-    async def google_start(request: Request) -> Response:
+    async def google_start(request: Request, client: str = "") -> Response:
         if not google_auth_enabled(api_key):
             raise HTTPException(status_code=404, detail="Google sign-in is not enabled")
 
         state = secrets.token_urlsafe(32)
+        if client == "android":
+            state = f"{state}.android"
         query = urlencode(
             {
                 "client_id": os.environ["GOOGLE_CLIENT_ID"],
@@ -115,6 +148,42 @@ def create_google_auth_router(api_key: str) -> APIRouter:
             secure=_secure_cookie(request),
             samesite="lax",
             path="/api/auth/google",
+        )
+        return response
+
+    @router.post("/google/mobile-exchange")
+    async def google_mobile_exchange(request: Request) -> Response:
+        if not google_auth_enabled(api_key):
+            raise HTTPException(status_code=404, detail="Google sign-in is not enabled")
+        if request.headers.get("origin") != "https://appassets.androidplatform.net":
+            raise HTTPException(status_code=403, detail="Android app origin required")
+        try:
+            body = await request.json()
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid handoff request",
+            ) from exc
+        code = body.get("code") if isinstance(body, dict) else None
+        if not isinstance(code, str) or not code or len(code) > 128:
+            raise HTTPException(status_code=400, detail="Invalid handoff code")
+        session_token = _consume_mobile_handoff(code)
+        identity = verify_session(session_token, api_key)
+        if identity is None:
+            raise HTTPException(
+                status_code=401,
+                detail="Google sign-in handoff expired",
+            )
+
+        response = JSONResponse({"authenticated": True})
+        response.set_cookie(
+            SESSION_COOKIE,
+            session_token,
+            max_age=SESSION_MAX_AGE,
+            httponly=True,
+            secure=_secure_cookie(request),
+            samesite="none",
+            path="/",
         )
         return response
 
@@ -172,22 +241,29 @@ def create_google_auth_router(api_key: str) -> APIRouter:
             str(identity["email"]),
             api_key,
         )
-        response = RedirectResponse("/", status_code=303)
+        if state.endswith(".android"):
+            handoff_code = _issue_mobile_handoff(session_token)
+            response = RedirectResponse(
+                f"jarviz://auth?code={handoff_code}",
+                status_code=303,
+            )
+        else:
+            response = RedirectResponse("/", status_code=303)
+            response.set_cookie(
+                SESSION_COOKIE,
+                session_token,
+                max_age=SESSION_MAX_AGE,
+                httponly=True,
+                secure=_secure_cookie(request),
+                samesite="lax",
+                path="/",
+            )
         response.delete_cookie(
             _STATE_COOKIE,
             path="/api/auth/google",
             secure=_secure_cookie(request),
             httponly=True,
             samesite="lax",
-        )
-        response.set_cookie(
-            SESSION_COOKIE,
-            session_token,
-            max_age=SESSION_MAX_AGE,
-            httponly=True,
-            secure=_secure_cookie(request),
-            samesite="lax",
-            path="/",
         )
         return response
 

@@ -8,6 +8,8 @@ import android.os.Bundle;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -28,6 +30,7 @@ public class MainActivity extends AppCompatActivity {
     private static final int AUDIO_PERMISSION_REQUEST = 4102;
 
     private WebView webView;
+    private String pendingGoogleAuthCode;
     private PermissionRequest pendingPermissionRequest;
     private ValueCallback<Uri[]> pendingFileChooser;
     private ActivityResultLauncher<Intent> fileChooserLauncher;
@@ -35,6 +38,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        captureGoogleAuthCode(getIntent());
 
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
 
@@ -84,6 +88,10 @@ public class MainActivity extends AppCompatActivity {
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setSupportMultipleWindows(false);
         settings.setDefaultTextEncodingName("UTF-8");
+        webView.addJavascriptInterface(this, "JarvizAndroid");
+        CookieManager cookieManager = CookieManager.getInstance();
+        cookieManager.setAcceptCookie(true);
+        cookieManager.setAcceptThirdPartyCookies(webView, true);
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -145,6 +153,39 @@ public class MainActivity extends AppCompatActivity {
         });
 
         webView.loadUrl(APP_ORIGIN + "/assets/www/index.html");
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        captureGoogleAuthCode(intent);
+        if (webView != null) {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new Event('jarviz:oauth-return'))",
+                null
+            );
+        }
+    }
+
+    private void captureGoogleAuthCode(Intent intent) {
+        Uri uri = intent == null ? null : intent.getData();
+        if (uri == null
+            || !"jarviz".equals(uri.getScheme())
+            || !"auth".equals(uri.getHost())) {
+            return;
+        }
+        String code = uri.getQueryParameter("code");
+        if (code != null && code.matches("[A-Za-z0-9_-]{40,64}")) {
+            pendingGoogleAuthCode = code;
+        }
+    }
+
+    @JavascriptInterface
+    public synchronized String consumeGoogleAuthCode() {
+        String code = pendingGoogleAuthCode;
+        pendingGoogleAuthCode = null;
+        return code == null ? "" : code;
     }
 
     private void handleWebPermissionRequest(PermissionRequest request) {

@@ -249,6 +249,59 @@ def test_google_oauth_sets_account_session_and_tenant_context(
     }
 
 
+def test_android_google_oauth_returns_one_time_session_handoff(
+    monkeypatch,
+    tmp_path,
+):
+    client = _enable_google_auth(monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        google_auth_router,
+        "_verify_google_id_token",
+        lambda token, client_id: {
+            "sub": "google-user-android",
+            "email": "android@example.com",
+            "email_verified": True,
+            "iss": "https://accounts.google.com",
+        },
+    )
+    with respx.mock(assert_all_called=True) as routes:
+        routes.post("https://oauth2.googleapis.com/token").mock(
+            return_value=httpx.Response(200, json={"id_token": "verified-token"})
+        )
+        start = client.get("/api/auth/google/start", params={"client": "android"})
+        assert start.status_code == 302
+        state = client.cookies.get("openjarvis_google_oauth_state")
+        callback = client.get(
+            "/api/auth/google/callback",
+            params={"code": "auth-code", "state": state},
+        )
+
+    assert callback.status_code == 303
+    assert callback.headers["location"].startswith("jarviz://auth?code=")
+    handoff_code = callback.headers["location"].split("code=", 1)[1]
+    rejected = client.post(
+        "/api/auth/google/mobile-exchange",
+        headers={"Origin": "https://untrusted.example"},
+        json={"code": handoff_code},
+    )
+    assert rejected.status_code == 403
+
+    exchange = client.post(
+        "/api/auth/google/mobile-exchange",
+        headers={"Origin": "https://appassets.androidplatform.net"},
+        json={"code": handoff_code},
+    )
+    assert exchange.status_code == 200
+    assert "samesite=none" in exchange.headers["set-cookie"].lower()
+    assert client.get("/api/auth/session").json()["subject"] == "google-user-android"
+    replay = client.post(
+        "/api/auth/google/mobile-exchange",
+        headers={"Origin": "https://appassets.androidplatform.net"},
+        json={"code": handoff_code},
+    )
+    assert replay.status_code == 401
+
+
 def test_google_callback_rejects_mismatched_oauth_state(monkeypatch, tmp_path):
     client = _enable_google_auth(monkeypatch, tmp_path)
     client.get("/api/auth/google/start")

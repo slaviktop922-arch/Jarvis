@@ -118,6 +118,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
             "/api/auth/session",
             "/api/auth/google/start",
             "/api/auth/google/callback",
+            "/api/auth/google/mobile-exchange",
             "/api/auth/logout",
         }:
             return False

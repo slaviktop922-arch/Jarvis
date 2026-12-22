@@ -11,6 +11,9 @@ import { timeZoneHeaders } from './timezone';
 declare global {
   interface Window {
     __TAURI_INTERNALS__?: unknown;
+    JarvizAndroid?: {
+      consumeGoogleAuthCode(): string;
+    };
   }
 }
 
