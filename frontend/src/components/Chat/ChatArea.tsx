@@ -5,7 +5,7 @@ import { InputArea } from './InputArea';
 import { StreamingDots } from './StreamingDots';
 import { useAppStore } from '../../lib/store';
 import { shouldAutoplayFinishedReply, useTtsStore } from '../../lib/tts';
-import { stripThinkTags } from '../../lib/message-text';
+import { advanceTypewriter, stripThinkTags } from '../../lib/message-text';
 import { Sparkles, PanelRightOpen, PanelRightClose, Database, MessageSquare, X } from 'lucide-react';
 import { listConnectors } from '../../lib/connectors-api';
 
@@ -51,20 +51,9 @@ export function ChatArea() {
       const target = liveTargetRef.current;
       const current = streamedDisplayRef.current;
       if (!target.startsWith(current) || target.length === current.length) return;
-
-      let pending = target.slice(current.length);
-      let chunk = '';
-      const wordsPerTick = pending.length > 240 ? 3 : 1;
-      for (let word = 0; word < wordsPerTick && pending; word += 1) {
-        const match = /^\s*\S+\s*/.exec(pending);
-        const next = match?.[0] ?? pending.slice(0, 8);
-        chunk += next;
-        pending = pending.slice(next.length);
-      }
-
-      streamedDisplayRef.current = current + chunk;
+      streamedDisplayRef.current = advanceTypewriter(current, target, 1);
       setStreamedDisplay(streamedDisplayRef.current);
-    }, 28);
+    }, 40);
 
     return () => window.clearInterval(timer);
   }, [isCurrentChatStreaming]);

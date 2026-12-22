@@ -7,6 +7,22 @@ export function stripThinkTags(text: string): string {
   return cleaned.trim();
 }
 
+/** Reveal one Unicode character of a streaming assistant reply at a time. */
+export function advanceTypewriter(
+  current: string,
+  target: string,
+  charactersPerTick: number = 1,
+): string {
+  if (!target.startsWith(current)) return '';
+  const currentCharacters = Array.from(current);
+  const targetCharacters = Array.from(target);
+  if (currentCharacters.length >= targetCharacters.length) return target;
+  const count = Math.max(1, charactersPerTick);
+  return targetCharacters
+    .slice(0, currentCharacters.length + count)
+    .join('');
+}
+
 /**
  * Turn a (usually markdown) answer into text that sounds right when read aloud: no emphasis
  * markers, heading hashes, list bullets, link syntax, bare URLs or emoji, code blocks replaced

@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { toSpeakableText } from './message-text';
+import { advanceTypewriter, toSpeakableText } from './message-text';
+
+describe('advanceTypewriter', () => {
+  it('reveals one Unicode character per tick', () => {
+    expect(advanceTypewriter('Прив', 'Привет')).toBe('Приве');
+  });
+
+  it('never advances past the target', () => {
+    expect(advanceTypewriter('Привет', 'Привет')).toBe('Привет');
+  });
+
+  it('resets when the target is no longer compatible', () => {
+    expect(advanceTypewriter('old', 'new')).toBe('');
+  });
+});
 
 describe('toSpeakableText', () => {
   it('removes emphasis markers so they are not read aloud', () => {
