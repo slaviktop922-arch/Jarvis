@@ -54,10 +54,14 @@ function CodeBlockPre({ children, ...props }: any) {
   const lang = match ? match[1] : '';
   const code = getTextContent(codeElement?.props?.children).replace(/\n$/, '');
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
   };
 
   return (
@@ -92,18 +96,23 @@ function CodeBlockPre({ children, ...props }: any) {
 function CopyMessageButton({ content }: { content: string }) {
   const [copied, setCopied] = useState(false);
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(content);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
   };
 
   return (
     <button
       onClick={handleCopy}
-      className="p-1.5 rounded cursor-pointer"
-      style={{ color: 'var(--color-text-tertiary)' }}
-      title="Copy message"
+      className="p-1.5 rounded cursor-pointer transition-colors"
+      style={{ color: copied ? 'var(--color-accent)' : 'var(--color-text-tertiary)' }}
+      title={copied ? 'Copied' : 'Copy message'}
+      aria-label={copied ? 'Message copied' : 'Copy message'}
     >
       {copied ? <Check size={14} /> : <Copy size={14} />}
     </button>
@@ -234,7 +243,6 @@ export function MessageBubble({
 
   return (
     <div className="group mb-6">
-      {/* Deep Research timeline (steps + status) */}
       {(message.isResearch || (message.researchTraces && message.researchTraces.length > 0)) && (
         <ResearchTimeline
           traces={message.researchTraces ?? []}
@@ -243,7 +251,6 @@ export function MessageBubble({
         />
       )}
 
-      {/* Tool calls */}
       {message.toolCalls && message.toolCalls.length > 0 && (
         <div className="mb-3 flex flex-col gap-2">
           {message.toolCalls.map((tc) => (
@@ -252,7 +259,6 @@ export function MessageBubble({
         </div>
       )}
 
-      {/* Audio player (e.g. morning digest) */}
       {message.audio?.url && <AudioPlayer src={message.audio.url} />}
 
       {message.attachments?.filter((attachment) => attachment.dataUrl).map((attachment, index) => (
@@ -271,13 +277,10 @@ export function MessageBubble({
         </a>
       ))}
 
-      {/* Assistant message */}
+      {/* Assistant content is rendered directly on the chat background, without
+          an enclosing message card. Code fences keep their own copy controls. */}
       {cleanContent && (
-        <div className="rounded-xl" style={{ border: '1px solid var(--color-border)' }}>
-          <div className="flex justify-end px-1 pt-1">
-            <CopyMessageButton content={cleanContent} />
-          </div>
-          <div className="prose max-w-none px-3 pb-3">
+        <div className="prose max-w-none">
           <ReactMarkdown
             remarkPlugins={[remarkGfm, remarkMath]}
             rehypePlugins={rehypePlugins}
@@ -296,15 +299,16 @@ export function MessageBubble({
             />
           )}
         </div>
+      )}
+
+      {/* All message actions share one compact row below the answer. */}
+      {!isLive && cleanContent && (
+        <div className="flex items-center gap-2 mt-2">
+          <CopyMessageButton content={cleanContent} />
+          <SpeakMessageButton messageId={message.id} content={cleanContent} />
         </div>
       )}
 
-      {/* Footer: read aloud + x-ray */}
-      <div className="flex items-center gap-2 mt-1.5">
-        {!isUser && !isLive && (
-          <SpeakMessageButton messageId={message.id} content={cleanContent} />
-        )}
-      </div>
       <XRayFooter
         usage={message.usage}
         telemetry={message.telemetry}
