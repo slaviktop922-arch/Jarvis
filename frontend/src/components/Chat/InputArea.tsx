@@ -276,7 +276,7 @@ export function InputArea() {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    const maxHeight = window.matchMedia('(max-width: 767px)').matches ? 56 : 200;
+    const maxHeight = window.matchMedia('(max-width: 767px)').matches ? 160 : 200;
     el.style.height = Math.min(el.scrollHeight, maxHeight) + 'px';
   }, [input]);
 
@@ -1202,7 +1202,7 @@ export function InputArea() {
           onKeyDown={handleKeyDown}
           placeholder={selectedModel ? (imageMode ? 'Describe the image to create...' : 'Message Jarvis...') : 'Pick a model first (⌘K)...'}
           rows={1}
-          className="flex-1 bg-transparent outline-none resize-none text-sm leading-relaxed max-h-[200px] max-md:max-h-[56px]"
+          className="flex-1 bg-transparent outline-none resize-none text-sm leading-relaxed max-h-[200px] max-md:max-h-[160px]"
           style={{ color: 'var(--color-text)' }}
           readOnly={speechState === 'recording'}
           disabled={streamState.isStreaming || modelLoading}
