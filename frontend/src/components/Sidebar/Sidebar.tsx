@@ -121,7 +121,7 @@ export function Sidebar() {
       <aside
         className={`
           flex flex-col h-full shrink-0 transition-all duration-200 ease-in-out overflow-hidden
-          fixed md:relative z-30
+          fixed md:relative z-50
           ${sidebarOpen ? 'w-[260px]' : 'w-0'}
         `}
         style={{
