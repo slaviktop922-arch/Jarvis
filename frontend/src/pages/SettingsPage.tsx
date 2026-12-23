@@ -619,6 +619,20 @@ export function SettingsPage() {
                 })}
               </div>
             </SettingRow>
+            <SettingRow label="Typing speed" description="How fast replies appear on screen">
+              <select
+                aria-label="Typing speed"
+                value={settings.typingSpeed}
+                onChange={(e) => { updateSettings({ typingSpeed: e.target.value as typeof settings.typingSpeed }); showSaved(); }}
+                className="text-sm px-3 py-1.5 rounded-lg outline-none"
+                style={{ background: 'var(--color-bg-secondary)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }}
+              >
+                <option value="slow">Slow</option>
+                <option value="normal">Normal</option>
+                <option value="fast">Fast</option>
+                <option value="instant">Instant</option>
+              </select>
+            </SettingRow>
             <SettingRow label="Font size">
               <select
                 value={settings.fontSize}
