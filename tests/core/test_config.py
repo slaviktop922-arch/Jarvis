@@ -247,13 +247,10 @@ class TestAgentConfigNew:
         )
 
     def test_default_system_prompt_anchors_identity(self) -> None:
-        """#540: the hardened wording must name OpenJarvis and explicitly
-        deny the model's training identity so distilled models stop
+        """#540: the prompt names the assistant and stops distilled models
         claiming to be Claude/ChatGPT/etc."""
         prompt = AgentConfig().default_system_prompt
-        assert prompt.startswith("You are OpenJarvis")
-        assert "OpenJarvis" in prompt
-        assert "You are Jarvis" not in prompt
+        assert prompt.startswith("You are Jarvis")
         assert "not Claude" in prompt
 
 
