@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from 'react';
 import { Outlet, useNavigate } from 'react-router';
 import { PanelRightClose, PanelRightOpen } from 'lucide-react';
@@ -135,7 +136,7 @@ export function Layout() {
 
         {sidebarOpen && (
           <div
-            className="fixed inset-0 z-20 bg-black/40 md:hidden"
+            className="fixed inset-0 z-40 bg-black/40 md:hidden"
             onClick={() => useAppStore.getState().setSidebarOpen(false)}
           />
         )}
