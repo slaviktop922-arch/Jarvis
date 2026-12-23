@@ -78,9 +78,12 @@ export function ChatArea() {
     }
   }, [activeId, isCurrentChatStreaming, lastMessage?.id, lastMessage?.role]);
 
+  const typingSpeed = useAppStore((s) => s.settings.typingSpeed);
+
   useEffect(() => {
     if (!isCurrentChatStreaming && !completedTargetRef.current) return;
 
+    const step = { slow: 1, normal: 1, fast: 5, instant: Number.MAX_SAFE_INTEGER }[typingSpeed] ?? 1;
     const timer = window.setInterval(() => {
       const target = isCurrentChatStreaming
         ? liveTargetRef.current
@@ -95,12 +98,12 @@ export function ChatArea() {
         if (!isCurrentChatStreaming) window.clearInterval(timer);
         return;
       }
-      streamedDisplayRef.current = advanceTypewriter(current, target, 1);
+      streamedDisplayRef.current = advanceTypewriter(current, target, step);
       setStreamedDisplay(streamedDisplayRef.current);
-    }, 40);
+    }, typingSpeed === 'slow' ? 100 : 40);
 
     return () => window.clearInterval(timer);
-  }, [activeId, isCurrentChatStreaming, lastMessage?.id]);
+  }, [activeId, isCurrentChatStreaming, lastMessage?.id, typingSpeed]);
 
   // Autoplay: speak a reply once it is finished, never while it streams -- a
   // partial sentence would be synthesized and then cut off by the next chunk.
