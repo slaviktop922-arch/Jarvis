@@ -75,8 +75,7 @@ export function ApprovalBell() {
   const count = approvals.length;
 
   return (
-    <div ref={containerRef} className="fixed top-2 right-12 z-40">
-      {/* Bell trigger */}
+    <div ref={containerRef} className="fixed top-3 right-12 z-40">
       <button
         onClick={() => setOpen(o => !o)}
         className="relative p-2 rounded-lg transition-colors cursor-pointer"
@@ -102,7 +101,6 @@ export function ApprovalBell() {
         )}
       </button>
 
-      {/* Dropdown */}
       {open && (
         <div
           className="absolute right-0 top-full mt-1 rounded-xl shadow-2xl overflow-hidden flex flex-col"
@@ -113,7 +111,6 @@ export function ApprovalBell() {
             border: '1px solid var(--color-border)',
           }}
         >
-          {/* Header */}
           <div
             className="flex items-center justify-between px-4 py-3 shrink-0"
             style={{ borderBottom: '1px solid var(--color-border)' }}
@@ -137,7 +134,6 @@ export function ApprovalBell() {
             )}
           </div>
 
-          {/* Body */}
           <div className="overflow-y-auto flex-1">
             {count === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 gap-2">
@@ -161,7 +157,6 @@ export function ApprovalBell() {
                       borderBottom: idx < count - 1 ? '1px solid var(--color-border)' : 'none',
                     }}
                   >
-                    {/* Row 1: action type + tier + time */}
                     <div className="flex items-center justify-between mb-1.5">
                       <span
                         className="text-[11px] font-mono font-semibold"
@@ -186,7 +181,6 @@ export function ApprovalBell() {
                       </div>
                     </div>
 
-                    {/* Description */}
                     <p
                       className="text-[13px] mb-2.5 leading-snug"
                       style={{ color: 'var(--color-text)' }}
@@ -194,7 +188,6 @@ export function ApprovalBell() {
                       {action.description}
                     </p>
 
-                    {/* Expandable payload */}
                     {hasPayload && (
                       <button
                         className="flex items-center gap-1 text-[11px] mb-2 cursor-pointer"
@@ -224,7 +217,6 @@ export function ApprovalBell() {
                       </pre>
                     )}
 
-                    {/* Approve / Deny */}
                     <div className="flex gap-2">
                       <button
                         onClick={() => handleApprove(action.id)}
