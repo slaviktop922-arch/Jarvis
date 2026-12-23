@@ -866,6 +866,42 @@ export function InputArea() {
     } = { current: null };
     let visibleSpeechLength = 0;
     let speechBuffer = '';
+    const drainSpeechBuffer = (force = false) => {
+      const speechStream = speechStreamRef.current;
+      if (!speechStream) return;
+
+      // Punctuation is a boundary on its own; don't wait for a following
+      // whitespace token, which can arrive noticeably later from SSE.
+      const sentenceEnd = /[.!?…]+(?:["'»)]*)/;
+      while (speechBuffer.trim()) {
+        const match = sentenceEnd.exec(speechBuffer);
+        if (match && match.index !== undefined) {
+          const end = match.index + match[0].length;
+          const sentence = speechBuffer.slice(0, end);
+          speechBuffer = speechBuffer.slice(end).replace(/^\s+/, '');
+          if (sentence.trim()) speechStream.enqueue(sentence);
+          continue;
+        }
+
+        // Long unpunctuated output is spoken in manageable pieces instead of
+        // being held until the model finishes the whole response.
+        if (speechBuffer.length > 140 || force) {
+          const limit = force ? Math.min(140, speechBuffer.length) : 140;
+          let cut = speechBuffer.lastIndexOf(' ', limit);
+          if (cut < 70) cut = speechBuffer.indexOf(' ', limit);
+          if (cut < 0) {
+            if (!force) break;
+            cut = Math.min(limit, speechBuffer.length);
+          }
+          const chunk = speechBuffer.slice(0, cut).trim();
+          speechBuffer = speechBuffer.slice(cut).replace(/^\s+/, '');
+          if (chunk) speechStream.enqueue(chunk);
+          continue;
+        }
+        break;
+      }
+    };
+
     const queueStreamText = (content: string) => {
       const speechStream = speechStreamRef.current;
       if (!speechStream) return;
@@ -875,16 +911,7 @@ export function InputArea() {
       if (visibleContent.length < visibleSpeechLength) return;
       speechBuffer += visibleContent.slice(visibleSpeechLength);
       visibleSpeechLength = visibleContent.length;
-
-      const sentenceEnd = /[.!?…]+(?:["'»)]*)\s+/g;
-      let end = 0;
-      let match: RegExpExecArray | null;
-      while ((match = sentenceEnd.exec(speechBuffer))) {
-        const sentence = speechBuffer.slice(end, sentenceEnd.lastIndex);
-        if (sentence.trim()) speechStream.enqueue(sentence);
-        end = sentenceEnd.lastIndex;
-      }
-      speechBuffer = speechBuffer.slice(end);
+      drainSpeechBuffer();
     };
 
     await sendMessage(text, {
@@ -898,7 +925,8 @@ export function InputArea() {
         const speechStream = speechStreamRef.current;
         if (!speechStream) return;
         queueStreamText(content);
-        if (speechBuffer.trim()) speechStream.enqueue(speechBuffer);
+        drainSpeechBuffer(true);
+        if (speechBuffer.trim()) speechStream.enqueue(speechBuffer.trim());
         speechBuffer = '';
         void speechStream.finish();
       },

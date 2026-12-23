@@ -185,42 +185,30 @@ export function ChatArea() {
     const completedConversationId = activeId;
     const completedMessageId = last.id;
 
-    void tts.ensureHealth().then(() => {
-      const app = useAppStore.getState();
-      const currentTts = useTtsStore.getState();
-      const currentLast = app.messages[app.messages.length - 1];
+    // Start browser speech immediately when the completed message is already
+    // on screen. TTS health checks are still performed in the background;
+    // speak() itself falls back to the server when browser speech is absent.
+    const app = useAppStore.getState();
+    const currentTts = useTtsStore.getState();
+    const currentLast = app.messages[app.messages.length - 1];
 
-      if (
-        app.activeId !== completedConversationId ||
-        app.streamState.isStreaming
-      ) {
-        return;
-      }
+    if (
+      app.activeId !== completedConversationId ||
+      app.streamState.isStreaming ||
+      currentTts.voiceChatActive ||
+      !app.settings.voiceOutputEnabled ||
+      !app.settings.voiceAutoplay ||
+      currentLast?.id !== completedMessageId ||
+      currentTts.autoSpokenId === completedMessageId
+    ) {
+      return;
+    }
 
-      if (currentTts.voiceChatActive) return;
+    const text = stripThinkTags(currentLast.content);
+    if (!text) return;
 
-      if (
-        !app.settings.voiceOutputEnabled ||
-        !app.settings.voiceAutoplay
-      ) {
-        return;
-      }
-
-      if (
-        currentLast?.id !== completedMessageId ||
-        currentTts.available !== true
-      ) {
-        return;
-      }
-
-      if (currentTts.autoSpokenId === completedMessageId) return;
-
-      const text = stripThinkTags(currentLast.content);
-      if (!text) return;
-
-      currentTts.markAutoSpoken(completedMessageId);
-      void currentTts.speak(completedMessageId, text);
-    });
+    currentTts.markAutoSpoken(completedMessageId);
+    void currentTts.speak(completedMessageId, text);
   }, [
     activeId,
     messages,
