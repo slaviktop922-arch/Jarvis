@@ -6,7 +6,9 @@ import asyncio
 import inspect
 import json
 import logging
-from pathlib import Path
+import tempfile
+import zipfile
+from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Optional
 
 from fastapi import (
@@ -16,6 +18,8 @@ from fastapi import (
     Response,
     WebSocket,
     WebSocketDisconnect,
+    UploadFile,
+    File,
 )
 from pydantic import BaseModel
 
@@ -572,35 +576,117 @@ skills_router = APIRouter(prefix="/v1/skills", tags=["skills"])
 
 @skills_router.get("")
 async def list_skills(request: Request):
-    """List installed skills."""
+    """List installed user skills."""
+    from openjarvis.core.paths import get_config_dir
+
+    root = get_config_dir() / "skills"
+    skills = []
+    if root.exists():
+        for manifest in sorted(root.rglob("SKILL.md")):
+            try:
+                skills.append({"name": manifest.parent.name, "source": manifest.parent.parent.name})
+            except OSError:
+                continue
+    return {"skills": skills}
+
+
+@skills_router.post("/upload")
+async def upload_skill_archive(request: Request, file: UploadFile = File(...)):
+    """Install skills from a ZIP archive through the app UI."""
+    from openjarvis.core.paths import get_config_dir
+    from openjarvis.skills.importer import SkillImporter
+    from openjarvis.skills.parser import SkillParser
+    from openjarvis.skills.sources.base import ResolvedSkill
+    from openjarvis.skills.tool_translator import ToolTranslator
+
+    filename = (file.filename or "").lower()
+    if not filename.endswith(".zip"):
+        raise HTTPException(status_code=400, detail="Select a .zip plugin archive.")
     try:
-        from openjarvis.core.registry import SkillRegistry
+        payload = await file.read()
+        if not payload or len(payload) > 50 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="ZIP archive is empty or larger than 50 MB.")
+        with tempfile.TemporaryDirectory(prefix="jarvis-skill-upload-") as temp:
+            temp_root = Path(temp)
+            archive_path = temp_root / "upload.zip"
+            archive_path.write_bytes(payload)
+            extract_root = temp_root / "extracted"
+            extract_root.mkdir()
+            total_uncompressed = 0
+            try:
+                with zipfile.ZipFile(archive_path) as archive:
+                    for info in archive.infolist():
+                        member = PurePosixPath(info.filename)
+                        if member.is_absolute() or ".." in member.parts or not member.parts:
+                            raise HTTPException(status_code=400, detail="Unsafe path in ZIP archive.")
+                        mode = (info.external_attr >> 16) & 0o170000
+                        if mode == 0o120000:
+                            raise HTTPException(status_code=400, detail="Symbolic links are not allowed in plugin ZIPs.")
+                        total_uncompressed += info.file_size
+                        if total_uncompressed > 150 * 1024 * 1024:
+                            raise HTTPException(status_code=413, detail="Expanded ZIP archive is too large.")
+                        target = extract_root.joinpath(*member.parts)
+                        if info.is_dir():
+                            target.mkdir(parents=True, exist_ok=True)
+                        else:
+                            target.parent.mkdir(parents=True, exist_ok=True)
+                            with archive.open(info) as src, target.open("wb") as dst:
+                                import shutil
+                                shutil.copyfileobj(src, dst)
+            except zipfile.BadZipFile:
+                raise HTTPException(status_code=400, detail="The selected file is not a valid ZIP archive.") from None
 
-        skills = []
-        for key in sorted(SkillRegistry.keys()):
-            skills.append({"name": key})
-        return {"skills": skills}
-    except Exception as exc:
-        logger.warning("Failed to list skills: %s", exc)
-        return {"skills": []}
-
-
-@skills_router.post("")
-async def install_skill(request: Request):
-    """Install a skill (placeholder)."""
-    return {
-        "status": "not_implemented",
-        "message": "Use TOML files in ~/.openjarvis/skills/",
-    }
+            manifests = list(extract_root.rglob("SKILL.md")) + list(extract_root.rglob("skill.md"))
+            if not manifests:
+                raise HTTPException(status_code=400, detail="No SKILL.md files found in this plugin archive.")
+            # Keep only one canonical file per skill directory.
+            unique = {path.parent.resolve(): path for path in manifests}
+            importer = SkillImporter(SkillParser(), ToolTranslator(), target_root=get_config_dir() / "skills")
+            results = []
+            source_name = "youtube-agent"
+            for skill_md in sorted(unique.values()):
+                skill_dir = skill_md.parent
+                rel = skill_dir.relative_to(extract_root)
+                name = skill_dir.name
+                try:
+                    text = skill_md.read_text(encoding="utf-8")
+                    import yaml
+                    body = text.split("---", 2)[2] if text.startswith("---") and text.count("---") >= 2 else ""
+                    front = yaml.safe_load(text.split("---", 2)[1]) if body else {}
+                    if isinstance(front, dict):
+                        name = str(front.get("name") or name)
+                        description = str(front.get("description") or "")
+                    else:
+                        description = ""
+                except Exception:
+                    description = ""
+                resolved = ResolvedSkill(name=name, source=source_name, path=skill_dir,
+                    category=rel.parent.as_posix(), description=description, commit="local-zip")
+                result = importer.import_skill(resolved, with_scripts=True, force=True, confirm_dangerous=False)
+                results.append({"name": name, "success": result.success, "skipped": result.skipped,
+                    "scripts_imported": result.scripts_imported, "warnings": result.warnings,
+                    "dangerous_capabilities": result.dangerous_capabilities})
+            installed = sum(1 for item in results if item["success"] and not item["skipped"])
+            return {"status": "ok" if installed else "partial", "installed": installed,
+                    "total": len(results), "results": results}
+    finally:
+        await file.close()
 
 
 @skills_router.delete("/{skill_name}")
 async def remove_skill(skill_name: str, request: Request):
-    """Remove a skill (placeholder)."""
-    return {
-        "status": "not_implemented",
-        "message": "Skill removal not yet supported via API",
-    }
+    """Remove an installed external skill."""
+    import re
+    import shutil
+    from openjarvis.core.paths import get_config_dir
+
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", skill_name):
+        raise HTTPException(status_code=400, detail="Invalid skill name.")
+    target = get_config_dir() / "skills" / "youtube-agent" / skill_name
+    if not target.exists():
+        raise HTTPException(status_code=404, detail="Skill not found.")
+    shutil.rmtree(target)
+    return {"status": "ok", "removed": skill_name}
 
 
 # ---- Sessions routes ----
