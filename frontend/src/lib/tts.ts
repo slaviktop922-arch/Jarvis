@@ -233,6 +233,7 @@ function speakInBrowser(
   text: string,
   mine: number,
   set: (partial: Partial<TtsStore>) => void,
+  onError?: () => void,
 ): boolean {
   if (!hasBrowserTts() || mine !== token) return false;
 
@@ -246,7 +247,10 @@ function speakInBrowser(
       if (mine === token) set({ state: 'idle', speakingId: null });
     };
     utterance.onerror = () => {
-      if (mine === token) {
+      if (mine !== token) return;
+      if (onError) {
+        onError();
+      } else {
         set({ state: 'idle', speakingId: null, error: 'Browser speech playback failed', errorId: id });
       }
     };
@@ -298,44 +302,14 @@ export const useTtsStore = create<TtsStore>((set, get) => ({
     teardown();
     set({ state: 'loading', speakingId: id, error: null, errorId: null });
 
-    const ac = new AbortController();
-    controller = ac;
+    // Prefer the device's speech engine: it can start immediately without
+    // waiting for a network round-trip to the TTS service. The server remains
+    // the fallback when browser synthesis is unavailable or errors.
+    if (speakInBrowser(id, trimmed, mine, set, () => {
+      if (mine === token) void speakOnServer(id, trimmed, mine, set);
+    })) return;
 
-    try {
-      const blob = await synthesizeSpeech(trimmed, { signal: ac.signal });
-      if (mine !== token) return;
-
-      const url = URL.createObjectURL(blob);
-      objectUrl = url;
-      const el = new Audio(url);
-      audio = el;
-
-      el.onended = () => {
-        if (mine !== token) return;
-        teardown();
-        set({ state: 'idle', speakingId: null });
-      };
-      el.onerror = () => {
-        if (mine !== token) return;
-        if (speakInBrowser(id, trimmed, mine, set)) return;
-        teardown();
-        set({ state: 'idle', speakingId: null, error: 'Playback failed', errorId: id });
-      };
-
-      await el.play();
-      if (mine === token) set({ state: 'speaking', speakingId: id });
-    } catch (err) {
-      if (mine !== token) return;
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      if (speakInBrowser(id, trimmed, mine, set)) return;
-      teardown();
-      set({
-        state: 'idle',
-        speakingId: null,
-        error: err instanceof Error ? err.message : 'Speech synthesis failed',
-        errorId: id,
-      });
-    }
+    await speakOnServer(id, trimmed, mine, set);
   },
 
   stop: () => {
@@ -344,6 +318,55 @@ export const useTtsStore = create<TtsStore>((set, get) => ({
     set({ state: 'idle', speakingId: null, error: null, errorId: null });
   },
 }));
+
+async function speakOnServer(
+  id: string,
+  trimmed: string,
+  mine: number,
+  set: (partial: Partial<TtsStore>) => void,
+): Promise<void> {
+  if (mine !== token) return;
+  const ac = new AbortController();
+  controller = ac;
+  set({ state: 'loading', speakingId: id });
+
+  try {
+    const blob = await synthesizeSpeech(trimmed, { signal: ac.signal });
+    if (mine !== token) return;
+
+    const url = URL.createObjectURL(blob);
+    objectUrl = url;
+    const el = new Audio(url);
+    audio = el;
+
+    el.onended = () => {
+      if (mine !== token) return;
+      teardown();
+      set({ state: 'idle', speakingId: null });
+    };
+    el.onerror = () => {
+      if (mine !== token) return;
+      if (speakInBrowser(id, trimmed, mine, set)) return;
+      teardown();
+      set({ state: 'idle', speakingId: null, error: 'Playback failed', errorId: id });
+    };
+
+    await el.play();
+    if (mine === token) set({ state: 'speaking', speakingId: id });
+  } catch (err) {
+    if (mine !== token) return;
+    if (err instanceof DOMException && err.name === 'AbortError') return;
+    // If browser speech was attempted first, this is the server fallback and
+    // must not recurse back into browser synthesis.
+    teardown();
+    set({
+      state: 'idle',
+      speakingId: null,
+      error: err instanceof Error ? err.message : 'Speech synthesis failed',
+      errorId: id,
+    });
+  }
+}
 
 /** Test seam: reset module-level playback handles between cases. */
 export function __resetTtsForTests(): void {
