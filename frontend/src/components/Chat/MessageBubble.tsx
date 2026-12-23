@@ -5,7 +5,7 @@ import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import 'katex/dist/katex.min.css';
-import { Copy, Check } from 'lucide-react';
+import { Copy, Check, Pencil } from 'lucide-react';
 import { AudioPlayer } from './AudioPlayer';
 import { ToolCallCard } from './ToolCallCard';
 import { ResearchTimeline } from './ResearchTimeline';
@@ -101,12 +101,68 @@ function CopyMessageButton({ content }: { content: string }) {
   return (
     <button
       onClick={handleCopy}
-      className="p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+      className="p-1.5 rounded cursor-pointer"
       style={{ color: 'var(--color-text-tertiary)' }}
       title="Copy message"
     >
       {copied ? <Check size={14} /> : <Copy size={14} />}
     </button>
+  );
+}
+
+function UserActions({ message }: { message: ChatMessage }) {
+  const [draft, setDraft] = useState<string | null>(null);
+
+  if (draft !== null) {
+    return (
+      <div className="mt-2 w-full max-w-[85%]">
+        <textarea
+          autoFocus
+          aria-label="Edit message"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          rows={4}
+          className="w-full rounded-lg p-3 text-sm outline-none"
+          style={{ background: 'var(--color-bg-secondary)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }}
+        />
+        <div className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+          This message and everything after it will be replaced.
+        </div>
+        <div className="mt-1 flex justify-end gap-2 text-sm">
+          <button type="button" className="rounded-md px-3 py-1.5 cursor-pointer" style={{ color: 'var(--color-text-secondary)' }} onClick={() => setDraft(null)}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={!draft.trim()}
+            className="rounded-md px-3 py-1.5 cursor-pointer disabled:opacity-50"
+            style={{ background: 'var(--color-accent)', color: 'var(--color-on-accent)' }}
+            onClick={() => {
+              window.dispatchEvent(new CustomEvent('jarvis:resend', { detail: { messageId: message.id, text: draft.trim() } }));
+              setDraft(null);
+            }}
+          >
+            Send
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-1 flex gap-1">
+      <CopyMessageButton content={message.content} />
+      <button
+        type="button"
+        title="Edit message"
+        aria-label="Edit message"
+        onClick={() => setDraft(message.content)}
+        className="p-1.5 rounded cursor-pointer"
+        style={{ color: 'var(--color-text-tertiary)' }}
+      >
+        <Pencil size={14} />
+      </button>
+    </div>
   );
 }
 
@@ -138,7 +194,7 @@ export function MessageBubble({
 
   if (isUser) {
     return (
-      <div className="flex justify-end mb-4">
+      <div className="flex flex-col items-end mb-4">
         <div
           dir="auto"
           className="max-w-[85%] px-4 py-2.5 text-sm leading-relaxed"
@@ -171,6 +227,7 @@ export function MessageBubble({
             </div>
           )}
         </div>
+        <UserActions message={message} />
       </div>
     );
   }
@@ -216,7 +273,11 @@ export function MessageBubble({
 
       {/* Assistant message */}
       {cleanContent && (
-        <div className="prose max-w-none">
+        <div className="rounded-xl" style={{ border: '1px solid var(--color-border)' }}>
+          <div className="flex justify-end px-1 pt-1">
+            <CopyMessageButton content={cleanContent} />
+          </div>
+          <div className="prose max-w-none px-3 pb-3">
           <ReactMarkdown
             remarkPlugins={[remarkGfm, remarkMath]}
             rehypePlugins={rehypePlugins}
@@ -235,11 +296,11 @@ export function MessageBubble({
             />
           )}
         </div>
+        </div>
       )}
 
-      {/* Footer: copy + read aloud + x-ray */}
+      {/* Footer: read aloud + x-ray */}
       <div className="flex items-center gap-2 mt-1.5">
-        <CopyMessageButton content={cleanContent} />
         {!isUser && !isLive && (
           <SpeakMessageButton messageId={message.id} content={cleanContent} />
         )}
