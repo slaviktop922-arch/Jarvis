@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Tuple
 
 import httpx
 
+from openjarvis.engine._overload import call_with_retry, stream_with_retry
 from openjarvis.core.registry import EngineRegistry
 from openjarvis.core.types import Message
 from openjarvis.engine._base import (
@@ -992,10 +993,12 @@ class CloudEngine(InferenceEngine):
                     config.response_schema = response_format.schema
 
         t0 = time.monotonic()
-        resp = self._google_client.models.generate_content(
-            model=model,
-            contents=contents,
-            config=config,
+        resp = call_with_retry(
+            lambda: self._google_client.models.generate_content(
+                model=model,
+                contents=contents,
+                config=config,
+            )
         )
         elapsed = time.monotonic() - t0
 
@@ -1512,10 +1515,12 @@ class CloudEngine(InferenceEngine):
         if system_text:
             config.system_instruction = system_text
 
-        for chunk in self._google_client.models.generate_content_stream(
-            model=model,
-            contents=contents,
-            config=config,
+        async for chunk in stream_with_retry(
+            lambda: self._google_client.models.generate_content_stream(
+                model=model,
+                contents=contents,
+                config=config,
+            )
         ):
             if chunk.text:
                 yield chunk.text
@@ -1607,10 +1612,12 @@ class CloudEngine(InferenceEngine):
         tool_call_count = 0
         stream_id = uuid.uuid4().hex
         final_usage: Dict[str, Any] | None = None
-        for chunk in self._google_client.models.generate_content_stream(
-            model=model,
-            contents=contents,
-            config=config,
+        async for chunk in stream_with_retry(
+            lambda: self._google_client.models.generate_content_stream(
+                model=model,
+                contents=contents,
+                config=config,
+            )
         ):
             usage_metadata = getattr(chunk, "usage_metadata", None)
             if usage_metadata is not None:
