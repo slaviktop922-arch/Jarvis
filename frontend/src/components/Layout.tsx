@@ -56,7 +56,6 @@ export function Layout() {
       <div className="hud-backdrop" aria-hidden="true" />
       <ApprovalBell />
 
-      {/* Health check banner */}
       {apiReachable === false && (
         <div
           className="flex items-center gap-3 px-4 py-2 text-sm shrink-0"
@@ -114,9 +113,16 @@ export function Layout() {
           />
         )}
         <main className="flex-1 flex flex-col min-w-0 h-full relative overflow-hidden" style={{ background: 'transparent' }}>
-          {/* The account button has its own row, so it never covers other controls. */}
+          {/* On Android the account control sits below the top navigation controls,
+              instead of occupying the same vertical row as the bell/menu buttons. */}
           {(isJarvizAndroid || googleAuthEnabled) && (
-            <div className="flex shrink-0 justify-end py-2 pl-16 pr-24">
+            <div
+              className="flex shrink-0 justify-end py-2 pl-16 pr-24"
+              style={{
+                justifyContent: isJarvizAndroid ? 'center' : 'flex-end',
+                paddingTop: isJarvizAndroid ? '3.5rem' : undefined,
+              }}
+            >
               <button
                 type="button"
                 onClick={() => setAccountOpen(true)}
