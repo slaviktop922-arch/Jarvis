@@ -293,10 +293,12 @@ export function InputArea() {
   const sendMessage = useCallback(async (
     providedText?: string,
     streamCallbacks?: StreamCallbacks,
+    // Set when an edited message is sent again; the typed draft is kept.
+    resend?: { attachments: NonNullable<ChatMessage['attachments']> },
   ) => {
     const text = (providedText ?? input).trim();
-    if ((!text && attachments.length === 0) || streamState.isStreaming) return;
-    if (imageMode && !text) {
+    if ((!text && (resend?.attachments ?? attachments).length === 0) || streamState.isStreaming) return;
+    if (!resend && imageMode && !text) {
       toast.error('Describe the image you want to create');
       return;
     }
@@ -305,17 +307,19 @@ export function InputArea() {
       return;
     }
     const content = text || (
-      attachments.some((attachment) => attachment.dataUrl)
+      (resend?.attachments ?? attachments).some((attachment) => attachment.dataUrl)
         ? 'Please describe the attached image.'
         : 'Please analyze the attached file.'
     );
-    const wasImageMode = imageMode;
-    const messageAttachments = attachments;
-    const researchRequest = deepResearch && messageAttachments.length === 0 && !imageMode;
+    const wasImageMode = !resend && imageMode;
+    const messageAttachments = resend?.attachments ?? attachments;
+    const researchRequest = deepResearch && messageAttachments.length === 0 && !wasImageMode;
 
-    setInput('');
-    setAttachments([]);
-    setImageMode(false);
+    if (!resend) {
+      setInput('');
+      setAttachments([]);
+      setImageMode(false);
+    }
 
     let convId = activeId;
     if (!convId) {
@@ -786,6 +790,24 @@ export function InputArea() {
     temperature,
     maxTokens,
   ]);
+
+  useEffect(() => {
+    const onResend = (event: Event) => {
+      const { messageId, text } = (event as CustomEvent<{ messageId: string; text: string }>).detail;
+      const state = useAppStore.getState();
+      const original = state.messages.find((m) => m.id === messageId);
+      if (!original || !state.activeId) return;
+      if (state.streamState.isStreaming || !selectedModel) {
+        toast.error('Wait for the current reply to finish and pick a model.');
+        return;
+      }
+      state.truncateFrom(state.activeId, messageId);
+      void sendMessage(text, undefined, { attachments: original.attachments ?? [] });
+    };
+    window.addEventListener('jarvis:resend', onResend);
+    return () => window.removeEventListener('jarvis:resend', onResend);
+  }, [sendMessage, selectedModel]);
+
 
   const endVoiceChat = useCallback(() => {
     voiceTurnIdRef.current += 1;
