@@ -7,6 +7,7 @@ httpx directly so no cloud SDK packages are required.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -15,6 +16,7 @@ from typing import Any, Sequence
 
 import httpx
 
+from openjarvis.engine._overload import RETRY_DELAYS, is_overloaded
 from openjarvis.core.ollama_host import ollama_host_from_env
 from openjarvis.core.paths import get_config_dir, get_tenant_subject
 from openjarvis.core.types import Message
@@ -269,6 +271,27 @@ async def _stream_anthropic(
 
 
 async def _stream_google(
+    model: str,
+    messages: Sequence[Message],
+    temperature: float,
+    max_tokens: int,
+) -> AsyncIterator[str]:
+    for delay in (*RETRY_DELAYS, None):
+        received = False
+        try:
+            async for text in _stream_google_once(
+                model, messages, temperature, max_tokens
+            ):
+                received = True
+                yield text
+            return
+        except RuntimeError as exc:
+            if received or delay is None or not is_overloaded(exc):
+                raise
+            await asyncio.sleep(delay)
+
+
+async def _stream_google_once(
     model: str,
     messages: Sequence[Message],
     temperature: float,
