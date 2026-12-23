@@ -108,7 +108,7 @@ export function Layout() {
         </div>
       )}
 
-      {googleAuthEnabled && !googleAuthenticated && (
+      {googleAuthEnabled && (!googleAuthenticated || isJarvizAndroid) && (
         <button
           type="button"
           onClick={() => window.location.assign(googleLoginUrl)}
