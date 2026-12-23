@@ -18,6 +18,7 @@ import {
   Loader2,
   ScrollText,
   Database,
+  Puzzle,
 } from 'lucide-react';
 import { ConversationList } from './ConversationList';
 import { useAppStore } from '../../lib/store';
@@ -83,13 +84,14 @@ export function Sidebar() {
     { path: '/dashboard', icon: BarChart3, label: 'Dashboard' },
     { path: '/data-sources', icon: Database, label: 'Data Sources' },
     { path: '/agents', icon: Bot, label: 'Agents' },
+    { path: '/plugins', icon: Puzzle, label: 'Plugins' },
     { path: '/logs', icon: ScrollText, label: 'Logs' },
     { path: '/settings', icon: Settings, label: 'Settings' },
     { path: '/get-started', icon: Rocket, label: 'Get Started' },
   ];
 
   const visibleNavItems = isJarvizAndroid
-    ? [navItems[0], navItems[5], ...navItems.slice(1, 5), navItems[6]]
+    ? [navItems[0], navItems[6], navItems[5], ...navItems.slice(1, 5), navItems[7]]
     : navItems;
 
   return (
