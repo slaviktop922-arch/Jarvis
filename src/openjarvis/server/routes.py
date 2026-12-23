@@ -18,6 +18,7 @@ from typing import Any
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
 
+from openjarvis.engine._overload import OVERLOADED_MESSAGE, is_overloaded
 from openjarvis.core.paths import get_config_dir
 from openjarvis.core.types import Message, Role, ToolCall
 from openjarvis.server.model_capabilities import is_embed_only_model
@@ -1194,7 +1195,11 @@ async def _handle_agent_stream(
                 choices=[
                     StreamChoice(
                         delta=DeltaMessage(
-                            content=f"Sorry, an error occurred: {exc}",
+                            content=(
+                            OVERLOADED_MESSAGE
+                            if is_overloaded(exc)
+                            else f"Sorry, an error occurred: {exc}"
+                        ),
                         ),
                         finish_reason="stop",
                     )
