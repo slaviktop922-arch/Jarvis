@@ -122,6 +122,7 @@ export interface Settings {
   voiceAutoplay: boolean;
   // IANA time zone for dates in answers; '' = this device's zone.
   timeZone: string;
+  typingSpeed: 'slow' | 'normal' | 'fast' | 'instant';
 }
 
 function loadSettings(): Settings {
@@ -139,6 +140,7 @@ function loadSettings(): Settings {
     voiceOutputEnabled: false,
     voiceAutoplay: false,
     timeZone: '',
+    typingSpeed: 'normal',
   };
   try {
     const raw = localStorage.getItem(accountStorageKey('openjarvis-settings'));
@@ -228,6 +230,8 @@ interface AppState {
   deleteConversation: (id: string) => void;
   loadMessages: (conversationId: string | null) => void;
   addMessage: (conversationId: string, message: ChatMessage) => void;
+  // Removes this message and everything after it (used when editing a message).
+  truncateFrom: (conversationId: string, messageId: string) => void;
   updateLastAssistant: (
     conversationId: string,
     content: string,
@@ -473,6 +477,21 @@ export const useAppStore = create<AppState>((set, get) => {
       const store = loadConversations();
       const conv = store.conversations[conversationId];
       set({ messages: conv ? conv.messages : [] });
+    },
+
+    truncateFrom: (conversationId: string, messageId: string) => {
+      const store = loadConversations();
+      const conv = store.conversations[conversationId];
+      if (!conv) return;
+      const index = conv.messages.findIndex((m) => m.id === messageId);
+      if (index < 0) return;
+      conv.messages = conv.messages.slice(0, index);
+      conv.updatedAt = Date.now();
+      saveConversations(store);
+      set({
+        conversations: Object.values(store.conversations).sort((a, b) => b.updatedAt - a.updatedAt),
+        ...(get().activeId === conversationId ? { messages: [...conv.messages] } : {}),
+      });
     },
 
     addMessage: (conversationId: string, message: ChatMessage) => {

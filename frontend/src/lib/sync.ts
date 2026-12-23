@@ -129,7 +129,7 @@ async function applyServerState(envelope: SyncEnvelope): Promise<boolean> {
 
 export async function startCrossDeviceSync(): Promise<() => void> {
   const sessionResponse = await apiFetch('/api/auth/session', {
-    credentials: 'same-origin',
+    credentials: 'include',
     cache: 'no-store',
   });
   if (!sessionResponse.ok) return () => {};
@@ -142,7 +142,7 @@ export async function startCrossDeviceSync(): Promise<() => void> {
   const pull = async (): Promise<boolean> => {
     if (stopped) return false;
     const response = await apiFetch('/api/sync/state', {
-      credentials: 'same-origin',
+      credentials: 'include',
       cache: 'no-store',
     });
     if (!response.ok) return false;
@@ -160,7 +160,7 @@ export async function startCrossDeviceSync(): Promise<() => void> {
     const meta = readMeta();
     const response = await apiFetch('/api/sync/state', {
       method: 'PUT',
-      credentials: 'same-origin',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         ...localState(),
@@ -178,7 +178,7 @@ export async function startCrossDeviceSync(): Promise<() => void> {
 
   const localModelPreserved = await pull();
   const serverEnvelope = await apiFetch('/api/sync/state', {
-    credentials: 'same-origin',
+    credentials: 'include',
     cache: 'no-store',
   }).then((response) => response.ok ? response.json() as Promise<SyncEnvelope | null> : null).catch(() => null);
   if (!serverEnvelope || localModelPreserved) await push();
