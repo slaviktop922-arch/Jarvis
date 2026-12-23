@@ -6,7 +6,7 @@ import { BrowserRouter, HashRouter } from 'react-router';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GoogleLoginScreen } from './components/GoogleLoginScreen';
 import { accountStorageKey, setActiveAccount } from './lib/account-storage';
-import { apiFetch, initApiBase } from './lib/api';
+import { apiFetch, getApiKey, getBase, initApiBase } from './lib/api';
 import { initAnalytics } from './lib/analytics';
 import './index.css';
 
@@ -64,6 +64,30 @@ function renderLogin(
   );
 }
 
+// Settings are stored per account, but the Android app needs the server address
+// to stay available after switching to the signed-in account.
+function activateAccount(subject: string | null): void {
+  if (!isJarvizAndroid) {
+    setActiveAccount(subject);
+    return;
+  }
+  const apiUrl = getBase();
+  const apiKey = getApiKey();
+  setActiveAccount(subject);
+  if (!subject || !apiUrl) return;
+  try {
+    const storageKey = accountStorageKey('openjarvis-settings');
+    const settings = JSON.parse(localStorage.getItem(storageKey) || '{}');
+    if (!settings.apiUrl) {
+      localStorage.setItem(storageKey, JSON.stringify({
+        theme: 'dark', ...settings, apiUrl, apiKey: settings.apiKey || apiKey,
+      }));
+    }
+  } catch (error) {
+    console.error('Could not keep the server address for this account', error);
+  }
+}
+
 async function bootstrap(): Promise<void> {
   await initApiBase();
   if (isJarvizAndroid) {
@@ -91,7 +115,7 @@ async function bootstrap(): Promise<void> {
         };
         if (session.enabled) {
           if (session.authenticated && session.subject) {
-            setActiveAccount(session.subject);
+            activateAccount(session.subject);
           } else {
             setActiveAccount(null);
           }
@@ -123,11 +147,12 @@ async function bootstrap(): Promise<void> {
   );
 }
 
-async function exchangeAndroidGoogleLogin(): Promise<void> {
+// Returns true when a new Google sign-in was completed.
+async function exchangeAndroidGoogleLogin(): Promise<boolean> {
   const code = window.JarvizAndroid?.consumeGoogleAuthCode();
   if (code) sessionStorage.setItem(ANDROID_HANDOFF_STORAGE_KEY, code);
   const pendingCode = sessionStorage.getItem(ANDROID_HANDOFF_STORAGE_KEY);
-  if (!pendingCode) return;
+  if (!pendingCode) return false;
   const response = await apiFetch('/api/auth/google/mobile-exchange', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -139,11 +164,12 @@ async function exchangeAndroidGoogleLogin(): Promise<void> {
     throw new Error(`Google sign-in handoff failed (${response.status})`);
   }
   sessionStorage.removeItem(ANDROID_HANDOFF_STORAGE_KEY);
+  return true;
 }
 
 function refreshAndroidSession(): void {
   void exchangeAndroidGoogleLogin()
-    .then(async () => {
+    .then(async (signedIn) => {
       const response = await apiFetch('/api/auth/session', {
         credentials: 'include',
         cache: 'no-store',
@@ -152,7 +178,9 @@ function refreshAndroidSession(): void {
         throw new Error(`Authentication check failed (${response.status})`);
       }
       const session = await response.json() as { authenticated?: boolean; subject?: string | null };
-      setActiveAccount(session.authenticated && session.subject ? session.subject : null);
+      activateAccount(session.authenticated && session.subject ? session.subject : null);
+      // Reload so the UI and stored data switch to the signed-in account.
+      if (signedIn) window.location.reload();
     })
     .catch((error: unknown) => {
       console.error('Could not complete Google sign-in in the Android app', error);
