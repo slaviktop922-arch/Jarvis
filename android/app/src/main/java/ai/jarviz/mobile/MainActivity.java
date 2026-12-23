@@ -22,6 +22,7 @@ import android.widget.FrameLayout;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.browser.customtabs.CustomTabsIntent;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -135,7 +136,12 @@ public class MainActivity extends AppCompatActivity {
                 String scheme = uri.getScheme();
                 if ("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme)) {
                     try {
-                        startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                        String path = uri.getPath();
+                        if (path != null && path.endsWith("/api/auth/google/start")) {
+                            openGoogleSheet(uri);
+                        } else {
+                            startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                        }
                     } catch (Exception ignored) {
                         // No browser is available; keep the current app page open.
                     }
@@ -178,6 +184,18 @@ public class MainActivity extends AppCompatActivity {
         });
 
         webView.loadUrl(APP_ORIGIN + "/assets/www/index.html");
+    }
+
+    // Google refuses sign-in inside a WebView. A partial-height Custom Tab is
+    // allowed and looks like a sheet over the app.
+    private void openGoogleSheet(Uri uri) {
+        int height = (int) (getResources().getDisplayMetrics().heightPixels * 0.85);
+        CustomTabsIntent tab = new CustomTabsIntent.Builder()
+            .setInitialActivityHeightPx(height)
+            .build();
+        tab.intent.setData(uri);
+        // Partial height only applies when started for a result.
+        startActivityForResult(tab.intent, 7001);
     }
 
     @Override
