@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -15,6 +16,8 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -70,16 +73,29 @@ public class MainActivity extends AppCompatActivity {
 
         webView = new WebView(this);
         webView.setBackgroundColor(Color.rgb(7, 11, 17));
-        ViewCompat.setOnApplyWindowInsetsListener(webView, (view, windowInsets) -> {
-            // The app is immersive: do not reserve a phantom status-bar strip
-            // above the WebView. Only move content above the keyboard (IME).
+        // Paint the camera cutout area ourselves so no light bar appears there.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams attributes = getWindow().getAttributes();
+            attributes.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(attributes);
+        }
+
+        // Padding on a WebView does not move its page. Pad a container instead,
+        // so the page shrinks above the keyboard and the input stays visible.
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.rgb(7, 11, 17));
+        root.addView(webView, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
+            Insets cutout = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout());
             Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
-            view.setPadding(0, 0, 0, windowInsets.isVisible(WindowInsetsCompat.Type.ime())
-                ? ime.bottom : 0);
-            return windowInsets;
+            view.setPadding(cutout.left, cutout.top, cutout.right,
+                Math.max(cutout.bottom, ime.bottom));
+            return WindowInsetsCompat.CONSUMED;
         });
-        setContentView(webView);
-        ViewCompat.requestApplyInsets(webView);
+        setContentView(root);
+        ViewCompat.requestApplyInsets(root);
 
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
         WebViewAssetLoader assetLoader = new WebViewAssetLoader.Builder()
