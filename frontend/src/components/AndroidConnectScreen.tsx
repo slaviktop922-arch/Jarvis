@@ -13,6 +13,40 @@ export function AndroidConnectScreen({ onContinueOffline }: AndroidConnectScreen
   const [error, setError] = useState('');
   const [connecting, setConnecting] = useState(false);
 
+  // Google sign-in needs only the server address: OAuth runs on the server and
+  // MainActivity opens it in the system browser.
+  const signInWithGoogle = async () => {
+    const normalized = apiUrl.trim().replace(/\/+$/, '');
+    let protocol = '';
+    try {
+      protocol = new URL(normalized).protocol;
+    } catch { /* reported below */ }
+    if (protocol !== 'http:' && protocol !== 'https:') {
+      setError('Enter your server address above (https://...), then tap Sign in with Google.');
+      return;
+    }
+
+    setConnecting(true);
+    setError('');
+    try {
+      const response = await fetch(`${normalized}/api/auth/session`, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(60_000),
+      });
+      const session = response.ok ? await response.json() as { enabled?: boolean } : null;
+      if (!session?.enabled) {
+        setError('Google sign-in is not enabled on this server.');
+        return;
+      }
+      updateSettings({ apiUrl: normalized, apiKey: apiKey.trim(), theme: 'dark' });
+      window.location.assign(`${normalized}/api/auth/google/start?client=android`);
+    } catch {
+      setError('Cannot reach the server. Check the address and your connection.');
+    } finally {
+      setConnecting(false);
+    }
+  };
+
   const connect = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const normalized = apiUrl.trim().replace(/\/+$/, '');
@@ -116,6 +150,9 @@ export function AndroidConnectScreen({ onContinueOffline }: AndroidConnectScreen
           {error && <p role="alert" className="text-sm" style={{ color: '#ff8b8b' }}>{error}</p>}
           <button type="submit" disabled={connecting} className="w-full rounded-xl py-3 font-semibold disabled:opacity-60" style={{ background: '#22d3ee', color: '#061017' }}>
             {connecting ? 'CHECKING SERVER...' : 'CONNECT JARVIZ'}
+          </button>
+          <button type="button" onClick={() => void signInWithGoogle()} disabled={connecting} className="w-full rounded-xl py-3 font-medium disabled:opacity-60" style={{ background: '#fff', border: '1px solid #dadce0', color: '#3c4043' }}>
+            Sign in with Google
           </button>
         </form>
 

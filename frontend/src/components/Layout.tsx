@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Outlet, useNavigate } from 'react-router';
+import { toast } from 'sonner';
 import { ApprovalBell } from './ApprovalBell';
 import { Sidebar } from './Sidebar/Sidebar';
 import { SystemPulse } from './SystemPulse';
@@ -111,7 +112,16 @@ export function Layout() {
       {(isJarvizAndroid || (googleAuthEnabled && !googleAuthenticated)) && (
         <button
           type="button"
-          onClick={() => window.location.assign(googleLoginUrl)}
+          onClick={() => {
+            // The APK has no server of its own: a relative URL would resolve to
+            // appassets.androidplatform.net and fail with ERR_NAME_NOT_RESOLVED.
+            if (isJarvizAndroid && !getBase()) {
+              toast.error('Enter your Jarvis server address first, then sign in with Google.');
+              navigate('/settings');
+              return;
+            }
+            window.location.assign(googleLoginUrl);
+          }}
           className="fixed top-4 z-[60] flex min-h-10 items-center gap-3 rounded-md px-3.5 text-sm font-medium cursor-pointer transition-[right,background-color,box-shadow] duration-200 hover:bg-[#f8faff] hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4285f4]"
           style={{
             // Android draws edge-to-edge; put the login control below the camera cutout.
