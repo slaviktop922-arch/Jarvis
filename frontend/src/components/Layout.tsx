@@ -114,6 +114,9 @@ export function Layout() {
           onClick={() => window.location.assign(googleLoginUrl)}
           className="fixed top-4 z-[60] flex min-h-10 items-center gap-3 rounded-md px-3.5 text-sm font-medium cursor-pointer transition-[right,background-color,box-shadow] duration-200 hover:bg-[#f8faff] hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4285f4]"
           style={{
+            // Android fullscreen WebView draws under the camera cutout.
+            // Keep only this button below the cutout; leave desktop placement unchanged.
+            top: isJarvizAndroid ? 80 : 16,
             right: !isMobileViewport && systemPanelOpen ? 296 : 16,
             background: '#fff',
             border: '1px solid #dadce0',
