@@ -305,6 +305,11 @@ def create_app(
     )
     app.state.channel_bridge = channel_bridge
     app.state.config = config
+    try:
+        from openjarvis.plugins.youtube_agent import is_enabled
+        app.state.youtube_agent_enabled_at_startup = is_enabled()
+    except Exception:
+        app.state.youtube_agent_enabled_at_startup = False
     app.state._memory_backend_lock = threading.Lock()
     from openjarvis.server.auth_sessions import google_auth_enabled
     from openjarvis.server.tenant_services import (

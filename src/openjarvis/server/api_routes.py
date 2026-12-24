@@ -574,6 +574,42 @@ async def telemetry_energy(request: Request):
 skills_router = APIRouter(prefix="/v1/skills", tags=["skills"])
 
 
+class YouTubePluginToggleRequest(BaseModel):
+    enabled: bool
+
+
+@skills_router.get("/plugins/youtube-agent")
+async def youtube_agent_status(request: Request):
+    """Report whether the bundled YouTube Agent is available and enabled."""
+    from openjarvis.plugins.youtube_agent import is_enabled
+
+    return {
+        "name": "YouTube Agent",
+        "available": True,
+        "enabled": is_enabled(),
+        "skills_count": 1,
+        "restart_required": is_enabled() != getattr(request.app.state, "youtube_agent_enabled_at_startup", False),
+        "tools": ["youtube_search", "youtube_video_info", "youtube_open_video"],
+    }
+
+
+@skills_router.put("/plugins/youtube-agent")
+async def set_youtube_agent_status(payload: YouTubePluginToggleRequest, request: Request):
+    """Enable or disable YouTube tools for subsequently built chat agents."""
+    from openjarvis.plugins.youtube_agent import set_enabled
+
+    set_enabled(payload.enabled)
+    restart_required = payload.enabled != getattr(request.app.state, "youtube_agent_enabled_at_startup", False)
+    return {
+        "name": "YouTube Agent",
+        "available": True,
+        "enabled": payload.enabled,
+        "skills_count": 1,
+        "restart_required": restart_required,
+        "tools": ["youtube_search", "youtube_video_info", "youtube_open_video"],
+    }
+
+
 @skills_router.get("")
 async def list_skills(request: Request):
     """List installed user skills."""
