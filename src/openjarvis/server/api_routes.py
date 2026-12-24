@@ -578,6 +578,26 @@ class YouTubePluginToggleRequest(BaseModel):
     enabled: bool
 
 
+def _youtube_agent_runtime_enabled(request: Request) -> bool:
+    """Return whether the currently running chat agent has YouTube tools."""
+    agent = getattr(request.app.state, "agent", None)
+    tools = getattr(agent, "_tools", None)
+    if tools is None:
+        tools = getattr(agent, "tools", None)
+    if tools is None:
+        # Compatibility fallback for custom agents that do not expose tools.
+        return bool(getattr(request.app.state, "youtube_agent_enabled_at_startup", False))
+    names = set()
+    for tool in tools:
+        spec = getattr(tool, "spec", None)
+        name = getattr(spec, "name", None) or getattr(tool, "name", None)
+        if name:
+            names.add(name)
+    required = {"youtube_search", "youtube_video_info", "youtube_open_video"}
+    return required.issubset(names)
+
+
+
 @skills_router.get("/plugins/youtube-agent")
 async def youtube_agent_status(request: Request):
     """Report whether the bundled YouTube Agent is available and enabled."""
@@ -588,7 +608,7 @@ async def youtube_agent_status(request: Request):
         "available": True,
         "enabled": is_enabled(),
         "skills_count": 1,
-        "restart_required": is_enabled() != getattr(request.app.state, "youtube_agent_enabled_at_startup", False),
+        "restart_required": is_enabled() != _youtube_agent_runtime_enabled(request),
         "tools": ["youtube_search", "youtube_video_info", "youtube_open_video"],
     }
 
@@ -599,7 +619,7 @@ async def set_youtube_agent_status(payload: YouTubePluginToggleRequest, request:
     from openjarvis.plugins.youtube_agent import set_enabled
 
     set_enabled(payload.enabled)
-    restart_required = payload.enabled != getattr(request.app.state, "youtube_agent_enabled_at_startup", False)
+    restart_required = payload.enabled != _youtube_agent_runtime_enabled(request)
     return {
         "name": "YouTube Agent",
         "available": True,
