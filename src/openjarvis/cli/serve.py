@@ -111,6 +111,31 @@ def _build_serve_tools(
         elif isinstance(tool_cls, BaseTool):
             tools.append(tool_cls)
 
+    # YouTube Agent is an opt-in plugin controlled from the Plugins page.
+    # Its tools must be added here as well as in SystemBuilder: `jarvis serve`
+    # builds the HTTP/voice agent through this separate code path.
+    try:
+        from openjarvis.plugins.youtube_agent import is_enabled
+
+        if is_enabled():
+            existing = {tool.spec.name for tool in tools}
+            for plugin_name in (
+                "youtube_search",
+                "youtube_video_info",
+                "youtube_open_video",
+            ):
+                if plugin_name in existing or not ToolRegistry.contains(plugin_name):
+                    continue
+                plugin_cls = ToolRegistry.get(plugin_name)
+                if isinstance(plugin_cls, type) and issubclass(plugin_cls, BaseTool):
+                    tools.append(plugin_cls())
+                elif isinstance(plugin_cls, BaseTool):
+                    tools.append(plugin_cls)
+                existing.add(plugin_name)
+            logger.info("YouTube Agent enabled: added its tools to the serve agent")
+    except Exception:
+        logger.warning("YouTube Agent tools could not be added to serve", exc_info=True)
+
     _inject_serve_tool_deps(
         tools,
         engine=engine,
@@ -450,6 +475,23 @@ def serve(
             import openjarvis.agents  # noqa: F401
             from openjarvis.core.registry import AgentRegistry
 
+            # A configured "simple" agent cannot execute tools. If the
+            # YouTube plugin is enabled, transparently use the tool-calling
+            # orchestrator unless the selected agent already supports tools.
+            try:
+                from openjarvis.plugins.youtube_agent import is_enabled as youtube_enabled
+
+                if youtube_enabled() and AgentRegistry.contains(agent_key):
+                    selected_cls = AgentRegistry.get(agent_key)
+                    if not getattr(selected_cls, "accepts_tools", False) and AgentRegistry.contains("orchestrator"):
+                        logger.info(
+                            "YouTube Agent requires tool calling; switching server agent %s to orchestrator",
+                            agent_key,
+                        )
+                        agent_key = "orchestrator"
+            except Exception:
+                logger.warning("Could not determine YouTube Agent startup state", exc_info=True)
+
             if AgentRegistry.contains(agent_key):
                 agent_cls = AgentRegistry.get(agent_key)
                 agent_kwargs = {"bus": bus}
@@ -471,6 +513,21 @@ def serve(
 
                     if tools:
                         agent_kwargs["tools"] = tools
+                    try:
+                        from openjarvis.plugins.youtube_agent import is_enabled as youtube_enabled
+
+                        if youtube_enabled() and "youtube_search" in {t.spec.name for t in tools}:
+                            youtube_instruction = (
+                                "\n\nYouTube Agent instructions: When the user asks to find/search YouTube videos, "
+                                "you MUST call youtube_search with the user's topic and return the actual results, "
+                                "including video titles, channel names, and clickable URLs. Do not replace a search "
+                                "with suggestions for search phrases. For a supplied YouTube URL, use "
+                                "youtube_video_info; when asked to open/share a video, use youtube_open_video."
+                            )
+                            existing_prompt = str(agent_kwargs.get("system_prompt", "") or "")
+                            agent_kwargs["system_prompt"] = existing_prompt + youtube_instruction
+                    except Exception:
+                        logger.warning("Could not add YouTube tool-use instructions", exc_info=True)
                     # Reuse these for the scheduler's ToolExecutor (#263).
                     resolved_tools = tools
 
