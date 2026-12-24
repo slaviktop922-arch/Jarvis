@@ -3,7 +3,7 @@ import { Loader2, Power, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-rea
 import { Youtube } from '../components/icons/Youtube';
 import { apiFetch } from '../lib/api';
 
-type PluginStatus = { name: string; available: boolean; enabled: boolean; skills_count: number; error?: string };
+type PluginStatus = { name: string; available: boolean; enabled: boolean; skills_count: number; restart_required?: boolean; error?: string };
 
 export function PluginsPage() {
   const [status, setStatus] = useState<PluginStatus | null>(null);
@@ -71,8 +71,8 @@ export function PluginsPage() {
                 {status?.enabled && <span className="rounded-full px-2 py-0.5 text-xs" style={{ color: 'var(--color-success)', background: 'color-mix(in srgb, var(--color-success) 12%, transparent)' }}>Enabled</span>}
                 {status && !status.enabled && <span className="rounded-full px-2 py-0.5 text-xs" style={{ color: 'var(--color-text-secondary)', background: 'var(--color-bg-tertiary)' }}>Disabled</span>}
               </div>
-              <p className="mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>YouTube scripts, video ideas, titles, SEO descriptions, Shorts, thumbnails and channel analysis.</p>
-              <p className="mt-3 text-xs" style={{ color: 'var(--color-text-tertiary)' }}>{status?.enabled ? `${status.skills_count} skills installed in Jarvis` : '12 bundled skills available'}</p>
+              <p className="mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>Search YouTube videos, retrieve public video details, and share validated video links in text and voice chat.</p>
+              <p className="mt-3 text-xs" style={{ color: 'var(--color-text-tertiary)' }}>{status?.enabled ? `${status.skills_count} bundled skill available in Jarvis` : '1 bundled skill available'}</p>
             </div>
             <button onClick={() => void toggle()} disabled={!status?.available || loading || saving} className="flex min-w-32 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium disabled:opacity-50" style={{ background: status?.enabled ? 'var(--color-bg-tertiary)' : 'var(--color-accent)', color: status?.enabled ? 'var(--color-text)' : 'white' }}>
               {saving ? <Loader2 size={16} className="animate-spin" /> : <Power size={16} />}
@@ -80,11 +80,12 @@ export function PluginsPage() {
             </button>
           </div>
           <div className="mt-5 grid gap-3 sm:grid-cols-2">
-            {['Video ideas and scripts', 'Titles, descriptions and SEO', 'Shorts and thumbnail concepts', 'Channel statistics and retention'].map((item) => (
+            {['Search videos by topic or title', 'Public title and channel details', 'Validated links to videos and Shorts', 'Russian and English voice requests'].map((item) => (
               <div key={item} className="flex items-center gap-2 text-sm" style={{ color: 'var(--color-text-secondary)' }}><CheckCircle2 size={15} style={{ color: 'var(--color-accent)' }} />{item}</div>
             ))}
           </div>
-          <p className="mt-5 text-xs leading-relaxed" style={{ color: 'var(--color-text-tertiary)' }}>Some features need access to your own video files or an authorized YouTube Studio session. The plugin does not publish videos or send comments automatically; review and confirm public actions yourself.</p>
+          <p className="mt-5 text-xs leading-relaxed" style={{ color: 'var(--color-text-tertiary)' }}>Search, public video details and canonical links work in text and voice chat. The plugin does not publish videos or send comments automatically.</p>
+          {status?.restart_required && <p role="status" className="mt-3 rounded-lg p-3 text-sm" style={{ color: 'var(--color-warning)', background: 'color-mix(in srgb, var(--color-warning) 10%, transparent)' }}>Настройка сохранена. Перезапусти сервер Jarvis, чтобы новые инструменты появились в обычном и голосовом чате.</p>}
         </section>
         {loading && !status && <div className="mt-4 flex items-center gap-2 text-sm" style={{ color: 'var(--color-text-secondary)' }}><Loader2 size={15} className="animate-spin" />Checking plugin…</div>}
         {error && <div role="alert" className="mt-4 flex items-center gap-2 rounded-lg p-3 text-sm" style={{ color: 'var(--color-error)', background: 'color-mix(in srgb, var(--color-error) 8%, transparent)' }}><AlertCircle size={16} />{error}</div>}
