@@ -578,56 +578,81 @@ class YouTubePluginToggleRequest(BaseModel):
     enabled: bool
 
 
-def _youtube_agent_runtime_enabled(request: Request) -> bool:
-    """Return whether the currently running chat agent has YouTube tools."""
+_YOUTUBE_TOOL_NAMES = (
+    "youtube_search",
+    "youtube_video_info",
+    "youtube_open_video",
+)
+
+
+def _youtube_agent_runtime_tools(request: Request) -> set[str]:
+    """Return tool names actually present on the running agent/executor."""
     agent = getattr(request.app.state, "agent", None)
+    if agent is None:
+        return set()
+
+    names: set[str] = set()
     tools = getattr(agent, "_tools", None)
     if tools is None:
         tools = getattr(agent, "tools", None)
-    if tools is None:
-        # Compatibility fallback for custom agents that do not expose tools.
-        return bool(getattr(request.app.state, "youtube_agent_enabled_at_startup", False))
-    names = set()
-    for tool in tools:
-        spec = getattr(tool, "spec", None)
-        name = getattr(spec, "name", None) or getattr(tool, "name", None)
-        if name:
-            names.add(name)
-    required = {"youtube_search", "youtube_video_info", "youtube_open_video"}
-    return required.issubset(names)
+    if tools is not None:
+        for tool in tools:
+            spec = getattr(tool, "spec", None)
+            name = getattr(spec, "name", None) or getattr(tool, "name", None)
+            if name:
+                names.add(str(name))
 
+    executor_tools = getattr(getattr(agent, "_executor", None), "_tools", None)
+    if isinstance(executor_tools, dict):
+        names.update(str(name) for name in executor_tools)
+    return names
+
+
+def _youtube_agent_status_payload(request: Request, enabled: bool) -> dict:
+    runtime_tools = _youtube_agent_runtime_tools(request)
+    runtime_enabled = set(_YOUTUBE_TOOL_NAMES).issubset(runtime_tools)
+    # The startup flag is only a compatibility fallback for custom agents that
+    # do not expose either their tool list or executor dispatch table.
+    agent = getattr(request.app.state, "agent", None)
+    has_runtime_surface = agent is not None and (
+        getattr(agent, "_tools", None) is not None
+        or getattr(agent, "tools", None) is not None
+        or isinstance(getattr(getattr(agent, "_executor", None), "_tools", None), dict)
+    )
+    if not has_runtime_surface:
+        runtime_enabled = bool(
+            getattr(request.app.state, "youtube_agent_enabled_at_startup", False)
+        )
+    return {
+        "name": "YouTube Agent",
+        "available": True,
+        "enabled": enabled,
+        "skills_count": 1,
+        "restart_required": enabled != runtime_enabled,
+        "tools": list(_YOUTUBE_TOOL_NAMES),
+        "runtime_tools": sorted(runtime_tools),
+        "missing_runtime_tools": sorted(set(_YOUTUBE_TOOL_NAMES) - runtime_tools),
+        "agent": getattr(request.app.state, "agent_name", None)
+        or getattr(agent, "agent_id", None)
+        or (type(agent).__name__ if agent is not None else None),
+    }
 
 
 @skills_router.get("/plugins/youtube-agent")
 async def youtube_agent_status(request: Request):
-    """Report whether the bundled YouTube Agent is available and enabled."""
+    """Report plugin state and verify the actual running agent tool table."""
     from openjarvis.plugins.youtube_agent import is_enabled
 
-    return {
-        "name": "YouTube Agent",
-        "available": True,
-        "enabled": is_enabled(),
-        "skills_count": 1,
-        "restart_required": is_enabled() != _youtube_agent_runtime_enabled(request),
-        "tools": ["youtube_search", "youtube_video_info", "youtube_open_video"],
-    }
+    return _youtube_agent_status_payload(request, is_enabled())
 
 
 @skills_router.put("/plugins/youtube-agent")
 async def set_youtube_agent_status(payload: YouTubePluginToggleRequest, request: Request):
-    """Enable or disable YouTube tools for subsequently built chat agents."""
+    """Enable or disable YouTube tools for the next server runtime."""
     from openjarvis.plugins.youtube_agent import set_enabled
 
     set_enabled(payload.enabled)
-    restart_required = payload.enabled != _youtube_agent_runtime_enabled(request)
-    return {
-        "name": "YouTube Agent",
-        "available": True,
-        "enabled": payload.enabled,
-        "skills_count": 1,
-        "restart_required": restart_required,
-        "tools": ["youtube_search", "youtube_video_info", "youtube_open_video"],
-    }
+    return _youtube_agent_status_payload(request, payload.enabled)
 
 
 @skills_router.get("")

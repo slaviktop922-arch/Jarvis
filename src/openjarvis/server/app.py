@@ -33,6 +33,104 @@ _MANAGED_SHUTDOWN_GRACE_SECONDS = 0.25
 _MANAGED_SHUTDOWN_DRAIN_SECONDS = 10.0
 
 
+def _attach_youtube_tools_to_agent(agent) -> list[str]:
+    """Attach enabled YouTube tools to the live tool-calling agent.
+
+    ``jarvis serve`` normally supplies these tools during construction. This
+    application-level guard also covers alternate app factories and ensures
+    both the agent's advertised tool list and its actual ToolExecutor contain
+    the same instances. Existing executor security policy/limits are preserved.
+    """
+    try:
+        from openjarvis.plugins.youtube_agent import is_enabled
+
+        if not is_enabled():
+            return []
+
+        if agent is None:
+            logger.warning(
+                "YouTube Agent is enabled, but the server has no active agent"
+            )
+            return []
+
+        agent_tools = getattr(agent, "_tools", None)
+        executor = getattr(agent, "_executor", None)
+        executor_tools = getattr(executor, "_tools", None)
+        if not isinstance(agent_tools, list) or not isinstance(executor_tools, dict):
+            logger.warning(
+                "YouTube Agent is enabled, but agent %s does not expose a compatible "
+                "tool executor (agent_tools=%s, executor_tools=%s)",
+                getattr(agent, "agent_id", type(agent).__name__),
+                type(agent_tools).__name__,
+                type(executor_tools).__name__,
+            )
+            return []
+
+        from openjarvis.tools.youtube import (
+            YouTubeOpenVideoTool,
+            YouTubeSearchTool,
+            YouTubeVideoInfoTool,
+        )
+
+        expected = (
+            ("youtube_search", YouTubeSearchTool),
+            ("youtube_video_info", YouTubeVideoInfoTool),
+            ("youtube_open_video", YouTubeOpenVideoTool),
+        )
+        by_name = {}
+        for tool in agent_tools:
+            spec = getattr(tool, "spec", None)
+            name = getattr(spec, "name", None)
+            if name:
+                by_name[name] = tool
+        by_name.update(executor_tools)
+
+        for name, tool_cls in expected:
+            tool = by_name.get(name)
+            if tool is None:
+                tool = tool_cls()
+                by_name[name] = tool
+            if not any(
+                getattr(getattr(item, "spec", None), "name", None) == name
+                for item in agent_tools
+            ):
+                agent_tools.append(tool)
+            # ToolExecutor indexes its live dispatch table by ToolSpec.name.
+            # Updating it in place retains all existing policy and rate-limit
+            # objects instead of constructing an unguarded replacement.
+            executor_tools[name] = tool
+
+        missing = {name for name, _ in expected} - set(executor_tools)
+        if missing:
+            logger.error(
+                "YouTube Agent is enabled but could not attach tools: %s",
+                ", ".join(sorted(missing)),
+            )
+            return sorted(set(executor_tools))
+
+        instruction = (
+            "YouTube Agent instructions: When the user asks to find or search "
+            "YouTube videos, call youtube_search and return the actual results "
+            "with titles, channel names, and links. For a supplied YouTube URL, "
+            "call youtube_video_info. When asked to open or share a video, call "
+            "youtube_open_video."
+        )
+        current_prompt = getattr(agent, "_system_prompt", None)
+        if isinstance(current_prompt, str) and instruction not in current_prompt:
+            agent._system_prompt = (current_prompt.rstrip() + "\n\n" + instruction).strip()
+
+        attached = sorted({name for name, _ in expected}.intersection(executor_tools))
+        logger.info(
+            "YouTube Agent runtime verification passed for %s: %s",
+            getattr(agent, "agent_id", type(agent).__name__),
+            ", ".join(attached),
+        )
+        return attached
+    except Exception:
+        logger.exception("Could not attach YouTube Agent tools to the live server agent")
+        return []
+
+
 def _restore_sendblue_bindings(app: FastAPI) -> None:
     """Restore SendBlue channel bindings from the database on startup.
 
@@ -246,6 +344,10 @@ def create_app(
         synchronize_runtime_cache=True,
     )
 
+    # Final application-boundary attachment: update both agent._tools (model
+    # tool declarations) and agent._executor._tools (actual dispatch table).
+    youtube_runtime_tools = _attach_youtube_tools_to_agent(agent)
+
     app = FastAPI(
         title="OpenJarvis API",
         description="OpenAI-compatible API server for OpenJarvis",
@@ -298,6 +400,7 @@ def create_app(
     app.state.engine = engine
     app.state.model = model
     app.state.agent = agent
+    app.state.youtube_agent_runtime_tools = list(youtube_runtime_tools)
     app.state.bus = bus
     app.state.engine_name = engine_name
     app.state.agent_name = agent_name or (
