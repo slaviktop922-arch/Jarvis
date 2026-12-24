@@ -1,0 +1,18 @@
+Патч для frontend/package.json
+
+В объекте "scripts" добавь строку:
+
+  "prebuild": "node scripts/fix-build-imports.mjs",
+
+Рядом с существующей строкой:
+
+  "build": "tsc -b && vite build"
+
+Итоговый фрагмент должен выглядеть так:
+
+"scripts": {
+  "prebuild": "node scripts/fix-build-imports.mjs",
+  "build": "tsc -b && vite build"
+}
+
+NPM автоматически запускает prebuild перед npm run build. Другие scripts и зависимости в package.json не меняй.
