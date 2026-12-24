@@ -118,21 +118,50 @@ def _build_serve_tools(
         from openjarvis.plugins.youtube_agent import is_enabled
 
         if is_enabled():
+            # Import the plugin module directly. The package-level built-in
+            # loader intentionally suppresses ImportError for optional tools;
+            # that can otherwise leave the registry empty without making the
+            # startup path fail loudly. Direct imports make this integration
+            # deterministic and ensure all three tools are registered.
+            from openjarvis.tools.youtube import (
+                YouTubeOpenVideoTool,
+                YouTubeSearchTool,
+                YouTubeVideoInfoTool,
+            )
+
             existing = {tool.spec.name for tool in tools}
-            for plugin_name in (
+            youtube_tool_classes = (
+                YouTubeSearchTool,
+                YouTubeVideoInfoTool,
+                YouTubeOpenVideoTool,
+            )
+            added = []
+            for tool_cls in youtube_tool_classes:
+                tool = tool_cls()
+                tool_name = tool.spec.name
+                if tool_name not in existing:
+                    tools.append(tool)
+                    added.append(tool_name)
+                    existing.add(tool_name)
+
+            missing = {
                 "youtube_search",
                 "youtube_video_info",
                 "youtube_open_video",
-            ):
-                if plugin_name in existing or not ToolRegistry.contains(plugin_name):
-                    continue
-                plugin_cls = ToolRegistry.get(plugin_name)
-                if isinstance(plugin_cls, type) and issubclass(plugin_cls, BaseTool):
-                    tools.append(plugin_cls())
-                elif isinstance(plugin_cls, BaseTool):
-                    tools.append(plugin_cls)
-                existing.add(plugin_name)
-            logger.info("YouTube Agent enabled: added its tools to the serve agent")
+            } - existing
+            if missing:
+                raise RuntimeError(
+                    "YouTube Agent tools were not attached to the serve agent: "
+                    + ", ".join(sorted(missing))
+                )
+            logger.info(
+                "YouTube Agent enabled: verified tools on serve agent (%s)",
+                ", ".join(sorted(existing.intersection({
+                    "youtube_search",
+                    "youtube_video_info",
+                    "youtube_open_video",
+                }))),
+            )
     except Exception:
         logger.warning("YouTube Agent tools could not be added to serve", exc_info=True)
 
