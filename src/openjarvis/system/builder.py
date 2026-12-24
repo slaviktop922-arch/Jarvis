@@ -242,6 +242,14 @@ class SystemBuilder:
                 workspace_skills = Path("./skills")
                 if workspace_skills.exists():
                     skill_paths.insert(0, workspace_skills)
+                try:
+                    from openjarvis.plugins.youtube_agent import is_enabled
+                    if is_enabled():
+                        bundled_skills = Path(__file__).resolve().parents[1] / "skills" / "data"
+                        if bundled_skills.is_dir():
+                            skill_paths.append(bundled_skills)
+                except Exception as exc:
+                    logger.warning("Bundled YouTube skill discovery skipped: %s", exc)
                 skill_manager.discover(paths=skill_paths)
                 if tool_executor:
                     skill_manager.set_tool_executor(tool_executor)
@@ -505,6 +513,21 @@ class SystemBuilder:
             tools = [all_tools[n] for n in tool_names if n in all_tools]
         else:
             tools = []
+
+        # The bundled YouTube Agent is opt-in from Plugins. Add its tools to
+        # the chat toolset when enabled, even when the user has an explicit
+        # list of other tools configured. Voice chat uses this same agent.
+        try:
+            from openjarvis.plugins.youtube_agent import is_enabled
+            if is_enabled():
+                import openjarvis.tools  # noqa: F401 — trigger tool registration
+                from openjarvis.core.registry import ToolRegistry
+                existing = {tool.spec.name for tool in tools}
+                for plugin_tool in ("youtube_search", "youtube_video_info", "youtube_open_video"):
+                    if plugin_tool not in existing and ToolRegistry.contains(plugin_tool):
+                        tools.append(ToolRegistry.create(plugin_tool))
+        except Exception as exc:
+            logger.warning("YouTube Agent tools could not be enabled: %s", exc)
 
         if config.tools.mcp.enabled and config.tools.mcp.servers:
             try:
