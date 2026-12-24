@@ -290,7 +290,6 @@ exclude = [
 # Starter presets for `jarvis init --preset` live outside the package in the
 # source tree; bundle a copy so installed wheels can find them.
 "configs/openjarvis/examples" = "openjarvis/presets"
-"src/openjarvis/skills/data/youtube-agent" = "openjarvis/skills/data/youtube-agent"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
