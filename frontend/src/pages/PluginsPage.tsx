@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Youtube, Loader2, Power, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
+import { Loader2, Power, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
+import { Youtube } from '../components/icons/Youtube';
 import { apiFetch } from '../lib/api';
 
 type PluginStatus = { name: string; available: boolean; enabled: boolean; skills_count: number; error?: string };
