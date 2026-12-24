@@ -1,4 +1,3 @@
-
 import { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router';
 import {
@@ -18,8 +17,8 @@ import {
   Loader2,
   ScrollText,
   Database,
-  Youtube,
 } from 'lucide-react';
+import { Youtube } from '../icons/Youtube';
 import { ConversationList } from './ConversationList';
 import { useAppStore } from '../../lib/store';
 
