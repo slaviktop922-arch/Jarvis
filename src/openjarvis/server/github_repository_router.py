@@ -108,6 +108,33 @@ def _require_repo(repository: str) -> tuple[str, dict[str, Any]]:
     return repo, config
 
 
+
+def authorize_repository_action(repository: str, scope: str, grant_id: str = "") -> str:
+    """Enforce repository allowlisting and consume a matching one-time grant."""
+    repo, config = _require_repo(repository)
+    if scope not in {"read", "write", "actions"}:
+        raise PermissionError("Unsupported GitHub permission scope.")
+    decision = config["permissions"].get(f"{repo}:{scope}")
+    if decision == "deny":
+        raise PermissionError(f"GitHub {scope} access is denied for {repo}.")
+    if decision == "always":
+        return repo
+    if not grant_id:
+        raise PermissionError(
+            f"GitHub permission required: ask the user to allow {scope} access to {repo} "
+            "once or always before retrying."
+        )
+    with _lock:
+        grant = _once_grants.pop(grant_id, None)
+    if (
+        grant is None
+        or grant.get("repository") != repo
+        or grant.get("scope") != scope
+        or grant.get("expires_at", 0) <= time.time()
+    ):
+        raise PermissionError("One-time GitHub permission is invalid, expired, or already used.")
+    return repo
+
 def create_github_repository_router() -> APIRouter:
     router = APIRouter(prefix="/v1/plugins/github", tags=["plugins", "github"])
 
