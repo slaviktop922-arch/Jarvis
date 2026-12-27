@@ -37,6 +37,7 @@ _BUILTIN_TOOL_MODULES = (
     "file_write",
     "apply_patch",
     "git_tool",
+    "github_repository",
     "db_query",
     "pdf_tool",
     "image_tool",
