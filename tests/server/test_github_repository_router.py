@@ -145,7 +145,9 @@ def test_chat_permission_deny_blocks_the_pending_scope(github_client):
     client, _ = github_client
     with pytest.raises(PermissionError, match="approval card"):
         authorize_repository_action("octocat/demo", "actions")
-    request_id = client.get("/v1/plugins/github/requests/pending").json()["requests"][0]["id"]
+    request_id = client.get("/v1/plugins/github/requests/pending").json()[
+        "requests"
+    ][0]["id"]
     response = client.post(
         f"/v1/plugins/github/requests/{request_id}/decision",
         json={"decision": "deny"},
