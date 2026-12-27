@@ -126,7 +126,17 @@ def authorize_repository_action(repository: str, scope: str, grant_id: str = "")
     if decision == "always":
         return repo
     with _lock:
-        if _temporary_denials.get((repo, scope), 0) > time.time():
+        now = time.time()
+        for key, expiry in list(_temporary_denials.items()):
+            if expiry <= now:
+                _temporary_denials.pop(key, None)
+        for key, grant_item in list(_once_grants.items()):
+            if grant_item.get("expires_at", 0) <= now:
+                _once_grants.pop(key, None)
+        for key, request_item in list(_pending_requests.items()):
+            if request_item.get("expires_at", 0) <= now:
+                _pending_requests.pop(key, None)
+        if _temporary_denials.get((repo, scope), 0) > now:
             raise PermissionError(f"The user denied this GitHub {scope} request for {repo}.")
         if grant_id:
             grant = _once_grants.pop(grant_id, None)
