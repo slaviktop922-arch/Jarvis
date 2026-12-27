@@ -260,6 +260,13 @@ git_describe_command = [
 # Such builds can inject the real version via SETUPTOOLS_SCM_PRETEND_VERSION.
 fallback_version = "0.0.0+unknown"
 
+[tool.uv]
+override-dependencies = [
+    "pillow>=13.0.1",
+    "transformers>=5.25.0",
+    "ujson>=6.0.0",
+]
+
 [tool.uv.sources]
 openjarvis-rust = { path = "rust/crates/openjarvis-python" }
 
