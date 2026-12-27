@@ -307,6 +307,16 @@ describe('shared voice output', () => {
     // Re-stub Audio after replacing window: Vitest's jsdom global aliases
     // window.Audio, so the fake media element must be restored explicitly.
     vi.stubGlobal('Audio', FakeAudio as unknown as typeof Audio);
+    vi.stubGlobal('URL', {
+      createObjectURL: () => {
+        const url = `blob:fake/${++urlCounter}`;
+        created.push(url);
+        return url;
+      },
+      revokeObjectURL: (url: string) => {
+        revoked.push(url);
+      },
+    });
     vi.stubGlobal('navigator', { language: 'ru-RU' });
     vi.stubGlobal('SpeechSynthesisUtterance', FakeUtterance);
     synth.mockResolvedValue(new Blob(['invalid audio']));
