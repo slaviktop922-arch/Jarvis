@@ -16,13 +16,13 @@ from typing import Any
 import httpx
 
 from openjarvis.core.config import DEFAULT_CONFIG_DIR
+from openjarvis.core.paths import get_config_dir
 from openjarvis.security.file_utils import secure_write_json
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 _TOKEN_PATH = DEFAULT_CONFIG_DIR / "connectors" / "github.json"
-_CONFIG_PATH = DEFAULT_CONFIG_DIR / "plugins" / "github_repository.json"
 _API = "https://api.github.com"
 _lock = threading.RLock()
 _once_grants: dict[str, dict[str, Any]] = {}
@@ -60,8 +60,9 @@ def _token() -> str:
 
 
 def _config() -> dict[str, Any]:
+    config_path = get_config_dir() / "plugins" / "github_repository.json"
     try:
-        data = json.loads(_CONFIG_PATH.read_text(encoding="utf-8"))
+        data = json.loads(config_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         data = {}
     if not isinstance(data, dict):
@@ -82,8 +83,9 @@ def _config() -> dict[str, Any]:
 
 
 def _save(data: dict[str, Any]) -> None:
-    _CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    secure_write_json(_CONFIG_PATH, data)
+    config_path = get_config_dir() / "plugins" / "github_repository.json"
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    secure_write_json(config_path, data)
 
 
 def _normalize_repo(value: str) -> str:
