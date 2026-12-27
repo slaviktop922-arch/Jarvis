@@ -43,7 +43,11 @@ def _call_github_text(path: str) -> str:
         parts: list[str] = []
         remaining = 50000
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
-            names = sorted(name for name in archive.namelist() if name.lower().endswith(".txt"))
+            names = sorted(
+                name
+                for name in archive.namelist()
+                if name.lower().endswith(".txt")
+            )
             for name in names:
                 if remaining <= 0:
                     break
@@ -78,7 +82,9 @@ def _safe_branch_name(value: str) -> str:
         or branch.endswith(("/", "."))
         or branch.endswith(".lock")
     ):
-        raise ValueError("Use a valid feature branch name; main/master are not write targets.")
+        raise ValueError(
+            "Use a valid feature branch name; main/master are not write targets."
+        )
     return branch
 
 
@@ -99,7 +105,11 @@ def _result(name: str, value: Any) -> ToolResult:
 
 
 def _error(name: str, exc: Exception) -> ToolResult:
-    return ToolResult(tool_name=name, content=f"GitHub operation blocked or failed: {exc}", success=False)
+    return ToolResult(
+        tool_name=name,
+        content=f"GitHub operation blocked or failed: {exc}",
+        success=False,
+    )
 
 
 @ToolRegistry.register("github_repository_list_files")
@@ -111,12 +121,32 @@ class GitHubRepositoryListFilesTool(BaseTool):
     def spec(self) -> ToolSpec:
         return ToolSpec(
             name=self.tool_id,
-            description="List files and folders in a user-approved GitHub repository path. Only repositories explicitly enabled in Plugins are accessible. If permission is required, ask the user before retrying with a one-time grant.",
+            description=(
+                "List files and folders in a user-approved GitHub repository path. "
+                "Only repositories explicitly enabled in Plugins are accessible. "
+                "If permission is required, ask the user before retrying with a "
+                "one-time grant."
+            ),
             parameters={"type": "object", "properties": {
-                "repository": {"type": "string", "description": "Repository in owner/name format."},
-                "path": {"type": "string", "description": "Folder path, empty for repository root."},
-                "ref": {"type": "string", "description": "Branch, tag, or commit ref. Defaults to the repository default branch."},
-                "grant_id": {"type": "string", "description": "One-time approval token supplied by the approval UI, if requested."},
+                "repository": {
+                    "type": "string",
+                    "description": "Repository in owner/name format.",
+                },
+                "path": {
+                    "type": "string",
+                    "description": "Folder path, empty for repository root.",
+                },
+                "ref": {
+                    "type": "string",
+                    "description": (
+                        "Branch, tag, or commit ref. Defaults to the repository "
+                        "default branch."
+                    ),
+                },
+                "grant_id": {
+                    "type": "string",
+                    "description": "One-time approval token supplied by the approval UI.",
+                },
             }, "required": ["repository"]},
             category="github",
             timeout_seconds=30,
@@ -132,9 +162,20 @@ class GitHubRepositoryListFilesTool(BaseTool):
             query = {"ref": params["ref"]} if params.get("ref") else None
             data = _call_github("GET", _repo_path(repo, suffix), params=query)
             if isinstance(data, list):
-                data = [{"name": x.get("name"), "path": x.get("path"), "type": x.get("type"), "size": x.get("size")} for x in data]
+                data = [
+                    {
+                        "name": item.get("name"),
+                        "path": item.get("path"),
+                        "type": item.get("type"),
+                        "size": item.get("size"),
+                    }
+                    for item in data
+                ]
             elif isinstance(data, dict):
-                data = {key: data.get(key) for key in ("name", "path", "type", "size", "sha")}
+                data = {
+                    key: data.get(key)
+                    for key in ("name", "path", "type", "size", "sha")
+                }
             return _result(self.tool_id, data)
         except Exception as exc:
             return _error(self.tool_id, exc)
@@ -149,7 +190,10 @@ class GitHubRepositoryReadFileTool(BaseTool):
     def spec(self) -> ToolSpec:
         return ToolSpec(
             name=self.tool_id,
-            description="Read a text file from a user-approved GitHub repository. Repository access and read permission are checked on the server.",
+            description=(
+                "Read a text file from a user-approved GitHub repository. "
+                "Repository access and read permission are checked on the server."
+            ),
             parameters={"type": "object", "properties": {
                 "repository": {"type": "string"},
                 "path": {"type": "string"},
@@ -167,7 +211,11 @@ class GitHubRepositoryReadFileTool(BaseTool):
             if not path or any(part in {".", ".."} for part in path.split("/")):
                 raise ValueError("A valid repository-relative file path is required.")
             query = {"ref": params["ref"]} if params.get("ref") else None
-            data = _call_github("GET", _repo_path(repo, "/contents/" + quote(path, safe="/")), params=query)
+            data = _call_github(
+                "GET",
+                _repo_path(repo, "/contents/" + quote(path, safe="/")),
+                params=query,
+            )
             if data.get("encoding") == "base64" and data.get("content"):
                 raw = base64.b64decode(data["content"])
                 truncated = len(raw) > 50000
@@ -176,7 +224,15 @@ class GitHubRepositoryReadFileTool(BaseTool):
                     "repository": repo, "path": path, "content": text,
                     "sha": data.get("sha"), "truncated": truncated,
                 })
-            return _result(self.tool_id, {"repository": repo, "path": path, "content": data.get("content", ""), "sha": data.get("sha")})
+            return _result(
+                self.tool_id,
+                {
+                    "repository": repo,
+                    "path": path,
+                    "content": data.get("content", ""),
+                    "sha": data.get("sha"),
+                },
+            )
         except Exception as exc:
             return _error(self.tool_id, exc)
 
@@ -190,11 +246,17 @@ class GitHubRepositoryCreateBranchTool(BaseTool):
     def spec(self) -> ToolSpec:
         return ToolSpec(
             name=self.tool_id,
-            description="Create a new branch in an approved GitHub repository. Requires write permission; never targets or modifies the default branch.",
+            description=(
+                "Create a new branch in an approved GitHub repository. Requires "
+                "write permission; never targets or modifies the default branch."
+            ),
             parameters={"type": "object", "properties": {
                 "repository": {"type": "string"},
                 "branch": {"type": "string"},
-                "base": {"type": "string", "description": "Existing base branch; defaults to the repository default branch."},
+                "base": {
+                    "type": "string",
+                    "description": "Existing base branch; defaults to the repository default branch.",
+                },
                 "grant_id": {"type": "string"},
             }, "required": ["repository", "branch"]},
             category="github",
@@ -207,10 +269,25 @@ class GitHubRepositoryCreateBranchTool(BaseTool):
             branch = _safe_branch_name(str(params["branch"]))
             repo_data = _call_github("GET", _repo_path(repo))
             base = str(params.get("base") or repo_data.get("default_branch") or "main")
-            ref_data = _call_github("GET", _repo_path(repo, "/git/ref/heads/" + quote(base, safe="/")))
+            ref_data = _call_github(
+                "GET",
+                _repo_path(repo, "/git/ref/heads/" + quote(base, safe="/")),
+            )
             sha = ref_data["object"]["sha"]
-            created = _call_github("POST", _repo_path(repo, "/git/refs"), json={"ref": "refs/heads/" + branch, "sha": sha})
-            return _result(self.tool_id, {"repository": repo, "branch": branch, "base": base, "sha": created.get("object", {}).get("sha")})
+            created = _call_github(
+                "POST",
+                _repo_path(repo, "/git/refs"),
+                json={"ref": "refs/heads/" + branch, "sha": sha},
+            )
+            return _result(
+                self.tool_id,
+                {
+                    "repository": repo,
+                    "branch": branch,
+                    "base": base,
+                    "sha": created.get("object", {}).get("sha"),
+                },
+            )
         except Exception as exc:
             return _error(self.tool_id, exc)
 
@@ -224,14 +301,20 @@ class GitHubRepositoryUpdateFileTool(BaseTool):
     def spec(self) -> ToolSpec:
         return ToolSpec(
             name=self.tool_id,
-            description="Create or update a text file on a non-default feature branch in an approved GitHub repository. Requires write permission.",
+            description=(
+                "Create or update a text file on a non-default feature branch in "
+                "an approved GitHub repository. Requires write permission."
+            ),
             parameters={"type": "object", "properties": {
                 "repository": {"type": "string"},
                 "path": {"type": "string"},
                 "content": {"type": "string"},
                 "message": {"type": "string"},
                 "branch": {"type": "string"},
-                "sha": {"type": "string", "description": "Existing file blob SHA for updates; omit to create a new file."},
+                "sha": {
+                    "type": "string",
+                    "description": "Existing file blob SHA for updates; omit to create a new file.",
+                },
                 "grant_id": {"type": "string"},
             }, "required": ["repository", "path", "content", "message", "branch"]},
             category="github",
@@ -257,7 +340,15 @@ class GitHubRepositoryUpdateFileTool(BaseTool):
             if params.get("sha"):
                 payload["sha"] = str(params["sha"])
             updated = _call_github("PUT", api_path, json=payload)
-            return _result(self.tool_id, {"repository": repo, "path": path, "branch": branch, "commit_sha": updated.get("commit", {}).get("sha")})
+            return _result(
+                self.tool_id,
+                {
+                    "repository": repo,
+                    "path": path,
+                    "branch": branch,
+                    "commit_sha": updated.get("commit", {}).get("sha"),
+                },
+            )
         except Exception as exc:
             return _error(self.tool_id, exc)
 
@@ -271,7 +362,11 @@ class GitHubRepositoryCreatePullRequestTool(BaseTool):
     def spec(self) -> ToolSpec:
         return ToolSpec(
             name=self.tool_id,
-            description="Open a pull request from a feature branch in an approved GitHub repository. Requires write permission. This tool does not merge pull requests.",
+            description=(
+                "Open a pull request from a feature branch in an approved GitHub "
+                "repository. Requires write permission. This tool does not merge "
+                "pull requests."
+            ),
             parameters={"type": "object", "properties": {
                 "repository": {"type": "string"},
                 "title": {"type": "string"},
@@ -290,7 +385,9 @@ class GitHubRepositoryCreatePullRequestTool(BaseTool):
             head = _safe_branch_name(str(params["head"]))
             base = str(params.get("base") or "main").strip()
             if head == base:
-                raise ValueError("Pull requests must come from a feature branch into a different base branch.")
+                raise ValueError(
+                    "Pull requests must come from a feature branch into a different base branch."
+                )
             data = _call_github("POST", _repo_path(repo, "/pulls"), json={
                 "title": str(params["title"])[:250],
                 "body": str(params.get("body", "")),
@@ -298,7 +395,15 @@ class GitHubRepositoryCreatePullRequestTool(BaseTool):
                 "base": base,
                 "draft": True,
             })
-            return _result(self.tool_id, {"number": data.get("number"), "url": data.get("html_url"), "state": data.get("state"), "draft": data.get("draft")})
+            return _result(
+                self.tool_id,
+                {
+                    "number": data.get("number"),
+                    "url": data.get("html_url"),
+                    "state": data.get("state"),
+                    "draft": data.get("draft"),
+                },
+            )
         except Exception as exc:
             return _error(self.tool_id, exc)
 
@@ -312,7 +417,11 @@ class GitHubActionsDispatchTool(BaseTool):
     def spec(self) -> ToolSpec:
         return ToolSpec(
             name=self.tool_id,
-            description="Dispatch a workflow in an approved GitHub repository. Requires the separate GitHub Actions permission. Never dispatches against an unapproved repository.",
+            description=(
+                "Dispatch a workflow in an approved GitHub repository. Requires "
+                "the separate GitHub Actions permission. Never dispatches against "
+                "an unapproved repository."
+            ),
             parameters={"type": "object", "properties": {
                 "repository": {"type": "string"},
                 "workflow_id": {"type": "string"},
@@ -326,16 +435,32 @@ class GitHubActionsDispatchTool(BaseTool):
 
     def execute(self, **params: Any) -> ToolResult:
         try:
-            repo = _authorize(params["repository"], "actions", params.get("grant_id", ""))
+            repo = _authorize(
+                params["repository"], "actions", params.get("grant_id", "")
+            )
             workflow = str(params["workflow_id"]).strip()
             ref = _safe_branch_name(str(params["ref"]))
             if not workflow or "/" in workflow:
                 raise ValueError("Specify a valid workflow ID.")
-            _call_github("POST", _repo_path(repo, "/actions/workflows/" + quote(workflow, safe="") + "/dispatches"), json={
+            _call_github(
+                "POST",
+                _repo_path(
+                    repo,
+                    "/actions/workflows/" + quote(workflow, safe="") + "/dispatches",
+                ),
+                json={
                 "ref": ref,
                 "inputs": params.get("inputs") or {},
             })
-            return _result(self.tool_id, {"repository": repo, "workflow_id": workflow, "ref": ref, "dispatched": True})
+            return _result(
+                self.tool_id,
+                {
+                    "repository": repo,
+                    "workflow_id": workflow,
+                    "ref": ref,
+                    "dispatched": True,
+                },
+            )
         except Exception as exc:
             return _error(self.tool_id, exc)
 
@@ -349,7 +474,10 @@ class GitHubRepositoryListIssuesTool(BaseTool):
     def spec(self) -> ToolSpec:
         return ToolSpec(
             name=self.tool_id,
-            description="List issues in a user-approved GitHub repository. Pull requests are excluded from this issue list.",
+            description=(
+                "List issues in a user-approved GitHub repository. Pull requests "
+                "are excluded from this issue list."
+            ),
             parameters={"type": "object", "properties": {
                 "repository": {"type": "string"},
                 "state": {"type": "string", "enum": ["open", "closed", "all"]},
@@ -371,7 +499,8 @@ class GitHubRepositoryListIssuesTool(BaseTool):
                 {"number": item.get("number"), "title": item.get("title"),
                  "state": item.get("state"), "url": item.get("html_url"),
                  "labels": [label.get("name") for label in item.get("labels", [])]}
-                for item in data if isinstance(item, dict) and "pull_request" not in item
+                for item in data
+                if isinstance(item, dict) and "pull_request" not in item
             ]
             return _result(self.tool_id, issues)
         except Exception as exc:
@@ -387,7 +516,10 @@ class GitHubRepositoryListPullRequestsTool(BaseTool):
     def spec(self) -> ToolSpec:
         return ToolSpec(
             name=self.tool_id,
-            description="List pull requests in a user-approved GitHub repository, including branch names and review state.",
+            description=(
+                "List pull requests in a user-approved GitHub repository, including "
+                "branch names and review state."
+            ),
             parameters={"type": "object", "properties": {
                 "repository": {"type": "string"},
                 "state": {"type": "string", "enum": ["open", "closed", "all"]},
@@ -427,7 +559,10 @@ class GitHubActionsListRunsTool(BaseTool):
     def spec(self) -> ToolSpec:
         return ToolSpec(
             name=self.tool_id,
-            description="List recent GitHub Actions workflow runs for an approved repository. Requires Actions permission.",
+            description=(
+                "List recent GitHub Actions workflow runs for an approved repository. "
+                "Requires Actions permission."
+            ),
             parameters={"type": "object", "properties": {
                 "repository": {"type": "string"},
                 "branch": {"type": "string"},
@@ -467,7 +602,10 @@ class GitHubActionsGetRunJobsTool(BaseTool):
     def spec(self) -> ToolSpec:
         return ToolSpec(
             name=self.tool_id,
-            description="Inspect jobs and step results for a GitHub Actions run in an approved repository. Requires Actions permission.",
+            description=(
+                "Inspect jobs and step results for a GitHub Actions run in an "
+                "approved repository. Requires Actions permission."
+            ),
             parameters={"type": "object", "properties": {
                 "repository": {"type": "string"},
                 "run_id": {"type": "integer"},
@@ -506,7 +644,10 @@ class GitHubActionsGetJobLogsTool(BaseTool):
     def spec(self) -> ToolSpec:
         return ToolSpec(
             name=self.tool_id,
-            description="Read decoded logs for a GitHub Actions job in an approved repository. Requires Actions permission.",
+            description=(
+                "Read decoded logs for a GitHub Actions job in an approved repository. "
+                "Requires Actions permission."
+            ),
             parameters={"type": "object", "properties": {
                 "repository": {"type": "string"},
                 "job_id": {"type": "integer"},
@@ -523,8 +664,12 @@ class GitHubActionsGetJobLogsTool(BaseTool):
             if job_id <= 0:
                 raise ValueError("A valid workflow job ID is required.")
             logs = _call_github_text(_repo_path(repo, f"/actions/jobs/{job_id}/logs"))
-            return ToolResult(tool_name=self.tool_id, content=logs or "(no log output)", success=True,
-                              metadata={"provider": "github", "truncated": len(logs) >= 50000})
+            return ToolResult(
+                tool_name=self.tool_id,
+                content=logs or "(no log output)",
+                success=True,
+                metadata={"provider": "github", "truncated": len(logs) >= 50000},
+            )
         except Exception as exc:
             return _error(self.tool_id, exc)
 
@@ -538,7 +683,10 @@ class GitHubRepositoryGetIssueTool(BaseTool):
     def spec(self) -> ToolSpec:
         return ToolSpec(
             name=self.tool_id,
-            description="Read an issue's title, description, state, labels and metadata in an approved GitHub repository.",
+            description=(
+                "Read an issue's title, description, state, labels and metadata "
+                "in an approved GitHub repository."
+            ),
             parameters={"type": "object", "properties": {
                 "repository": {"type": "string"},
                 "issue_number": {"type": "integer"},
@@ -575,7 +723,11 @@ class GitHubRepositoryGetPullRequestTool(BaseTool):
     def spec(self) -> ToolSpec:
         return ToolSpec(
             name=self.tool_id,
-            description="Read a pull request's description, state, draft status, source and target branches, and change statistics in an approved GitHub repository.",
+            description=(
+                "Read a pull request's description, state, draft status, source "
+                "and target branches, and change statistics in an approved GitHub "
+                "repository."
+            ),
             parameters={"type": "object", "properties": {
                 "repository": {"type": "string"},
                 "pull_number": {"type": "integer"},
