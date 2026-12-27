@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import re
+import zipfile
 
 import httpx
 from typing import Any
@@ -36,7 +38,17 @@ def _call_github_text(path: str) -> str:
         follow_redirects=True,
     )
     response.raise_for_status()
-    return response.text[:50000]
+    content = response.content
+    if content.startswith(b"PK"):
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            names = sorted(name for name in archive.namelist() if name.lower().endswith(".txt"))
+            text = "\n\n".join(
+                archive.read(name).decode("utf-8", errors="replace")
+                for name in names
+            )
+    else:
+        text = response.text
+    return text[:50000]
 
 
 def _authorize(repository: str, scope: str, grant_id: str = "") -> str:
