@@ -64,9 +64,20 @@ def _config() -> dict[str, Any]:
         data = json.loads(_CONFIG_PATH.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         data = {}
+    if not isinstance(data, dict):
+        data = {}
+    repositories = data.get("repositories", [])
+    permissions = data.get("permissions", {})
+    if not isinstance(repositories, list):
+        repositories = []
+    if not isinstance(permissions, dict):
+        permissions = {}
     return {
-        "repositories": sorted(set(data.get("repositories", []))),
-        "permissions": data.get("permissions", {}),
+        "repositories": sorted({item for item in repositories if isinstance(item, str)}),
+        "permissions": {
+            key: value for key, value in permissions.items()
+            if isinstance(key, str) and value in {"always", "deny"}
+        },
     }
 
 
