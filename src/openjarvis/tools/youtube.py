@@ -271,10 +271,9 @@ class YouTubeVideoInfoTool(BaseTool):
                 f"Видео: {data.get('title', 'Без названия')}\n"
                 f"Канал: {data.get('author_name', 'не указан')}\n"
                 f"Ссылка: {url}\n"
-                f"Миниатюра: {data.get('thumbnail_url', '')}\n"(
-                    "Примечание: публичный oEmbed не предоставляет точное число "
-                    "просмотров, лайков или длительность."
-                )
+                f"Миниатюра: {data.get('thumbnail_url', '')}\\n"
+                "Примечание: публичный oEmbed не предоставляет точное число "
+                "просмотров, лайков или длительность."
             )
             return ToolResult(
                 tool_name=self.tool_id,
