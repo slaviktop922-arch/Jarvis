@@ -207,6 +207,16 @@ def create_github_repository_router() -> APIRouter:
             if key.split(":", 1)[0] not in removed
         }
         _save(config)
+        with _lock:
+            for grant_id, grant in list(_once_grants.items()):
+                if grant.get("repository") in removed:
+                    _once_grants.pop(grant_id, None)
+            for request_id, item in list(_pending_requests.items()):
+                if item.get("repository") in removed:
+                    _pending_requests.pop(request_id, None)
+            for key in list(_temporary_denials):
+                if key[0] in removed:
+                    _temporary_denials.pop(key, None)
         return {"repositories": requested, "permissions": config["permissions"]}
 
     @router.delete("/repositories/{owner}/{name}")
@@ -222,6 +232,12 @@ def create_github_repository_router() -> APIRouter:
             for grant_id, grant in list(_once_grants.items()):
                 if grant.get("repository") == repo:
                     _once_grants.pop(grant_id, None)
+            for request_id, item in list(_pending_requests.items()):
+                if item.get("repository") == repo:
+                    _pending_requests.pop(request_id, None)
+            for key in list(_temporary_denials):
+                if key[0] == repo:
+                    _temporary_denials.pop(key, None)
         return {"removed": repo}
 
     @router.put("/permissions/{owner}/{name}")
@@ -262,8 +278,10 @@ def create_github_repository_router() -> APIRouter:
             raise HTTPException(status_code=404, detail="Permission request expired or no longer exists.")
         repo = pending["repository"]
         scope = pending["scope"]
+        config = _config()
+        if repo not in config["repositories"]:
+            raise HTTPException(status_code=403, detail="Repository access was revoked before approval.")
         if request.decision == "always":
-            config = _config()
             config["permissions"][f"{repo}:{scope}"] = "always"
             _save(config)
             return {"decision": "always", "repository": repo, "scope": scope}
