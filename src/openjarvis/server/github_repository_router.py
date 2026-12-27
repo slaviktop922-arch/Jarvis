@@ -16,7 +16,7 @@ from typing import Any
 import httpx
 
 from openjarvis.core.config import DEFAULT_CONFIG_DIR
-from openjarvis.core.paths import get_config_dir
+from openjarvis.core.paths import get_config_dir, get_tenant_subject
 from openjarvis.security.file_utils import secure_write_json
 
 from fastapi import APIRouter, HTTPException
@@ -27,7 +27,7 @@ _API = "https://api.github.com"
 _lock = threading.RLock()
 _once_grants: dict[str, dict[str, Any]] = {}
 _pending_requests: dict[str, dict[str, Any]] = {}
-_temporary_denials: dict[tuple[str, str], float] = {}
+_temporary_denials: dict[tuple[str, str, str], float] = {}
 
 
 class RepositorySelection(BaseModel):
@@ -47,6 +47,11 @@ class AuthorizationRequest(BaseModel):
 
 class PermissionDecision(BaseModel):
     decision: str
+
+
+def _tenant_id() -> str:
+    """Return the active account key for transient permission state."""
+    return get_tenant_subject() or "__local__"
 
 
 def _token() -> str:
@@ -129,7 +134,7 @@ def _require_repo(repository: str) -> tuple[str, dict[str, Any]]:
 
 
 def authorize_repository_action(repository: str, scope: str, grant_id: str = "") -> str:
-    """Enforce repository allowlisting and consume a matching one-time grant."""
+    """Enforce the active tenant's allowlist and consume a matching grant."""
     repo, config = _require_repo(repository)
     if scope not in {"read", "write", "actions"}:
         raise PermissionError("Unsupported GitHub permission scope.")
@@ -138,45 +143,78 @@ def authorize_repository_action(repository: str, scope: str, grant_id: str = "")
         raise PermissionError(f"GitHub {scope} access is denied for {repo}.")
     if decision == "always":
         return repo
+
+    tenant = _tenant_id()
+    now = time.time()
     with _lock:
-        now = time.time()
         for key, expiry in list(_temporary_denials.items()):
             if expiry <= now:
                 _temporary_denials.pop(key, None)
-        for key, grant_item in list(_once_grants.items()):
-            if grant_item.get("expires_at", 0) <= now:
+        for key, item in list(_once_grants.items()):
+            if item.get("expires_at", 0) <= now:
                 _once_grants.pop(key, None)
-        for key, request_item in list(_pending_requests.items()):
-            if request_item.get("expires_at", 0) <= now:
+        for key, item in list(_pending_requests.items()):
+            if item.get("expires_at", 0) <= now:
                 _pending_requests.pop(key, None)
-        if _temporary_denials.get((repo, scope), 0) > now:
+
+        if _temporary_denials.get((tenant, repo, scope), 0) > now:
             raise PermissionError(f"The user denied this GitHub {scope} request for {repo}.")
+
         if grant_id:
-            grant = _once_grants.pop(grant_id, None)
+            candidate = _once_grants.get(grant_id)
+            grant = (
+                _once_grants.pop(grant_id, None)
+                if candidate and candidate.get("tenant") == tenant
+                else None
+            )
         else:
-            grant_key = next((key for key, value in _once_grants.items()
-                if value.get("repository") == repo and value.get("scope") == scope
-                and value.get("expires_at", 0) > time.time()), None)
+            grant_key = next(
+                (
+                    key for key, item in _once_grants.items()
+                    if item.get("tenant") == tenant
+                    and item.get("repository") == repo
+                    and item.get("scope") == scope
+                    and item.get("expires_at", 0) > now
+                ),
+                None,
+            )
             grant = _once_grants.pop(grant_key, None) if grant_key else None
-    if grant is not None:
-        if (grant.get("repository") != repo or grant.get("scope") != scope
-                or grant.get("expires_at", 0) <= time.time()):
-            raise PermissionError("One-time GitHub permission is invalid, expired, or already used.")
-        return repo
-    with _lock:
-        request_id = next((key for key, value in _pending_requests.items()
-            if value.get("repository") == repo and value.get("scope") == scope
-            and value.get("expires_at", 0) > time.time()), None)
+
+        if grant is not None:
+            if (
+                grant.get("repository") != repo
+                or grant.get("scope") != scope
+                or grant.get("tenant") != tenant
+                or grant.get("expires_at", 0) <= now
+            ):
+                raise PermissionError("One-time GitHub permission is invalid, expired, or already used.")
+            return repo
+
+        request_id = next(
+            (
+                key for key, item in _pending_requests.items()
+                if item.get("tenant") == tenant
+                and item.get("repository") == repo
+                and item.get("scope") == scope
+                and item.get("expires_at", 0) > now
+            ),
+            None,
+        )
         if request_id is None:
             request_id = secrets.token_urlsafe(12)
             _pending_requests[request_id] = {
-                "repository": repo, "scope": scope,
-                "created_at": time.time(), "expires_at": time.time() + 300,
+                "tenant": tenant,
+                "repository": repo,
+                "scope": scope,
+                "created_at": now,
+                "expires_at": now + 300,
             }
+
     raise PermissionError(
         f"GitHub approval required for {scope} access to {repo}. "
         f"An approval card is waiting in chat (request {request_id})."
     )
+
 
 def create_github_repository_router() -> APIRouter:
     router = APIRouter(prefix="/v1/plugins/github", tags=["plugins", "github"])
