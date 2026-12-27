@@ -506,3 +506,82 @@ class GitHubActionsGetJobLogsTool(BaseTool):
                               metadata={"provider": "github", "truncated": len(logs) >= 50000})
         except Exception as exc:
             return _error(self.tool_id, exc)
+
+
+@ToolRegistry.register("github_repository_get_issue")
+class GitHubRepositoryGetIssueTool(BaseTool):
+    tool_id = "github_repository_get_issue"
+    is_local = False
+
+    @property
+    def spec(self) -> ToolSpec:
+        return ToolSpec(
+            name=self.tool_id,
+            description="Read an issue's title, description, state, labels and metadata in an approved GitHub repository.",
+            parameters={"type": "object", "properties": {
+                "repository": {"type": "string"},
+                "issue_number": {"type": "integer"},
+                "grant_id": {"type": "string"},
+            }, "required": ["repository", "issue_number"]},
+            category="github",
+            timeout_seconds=30,
+        )
+
+    def execute(self, **params: Any) -> ToolResult:
+        try:
+            repo = _authorize(params["repository"], "read", params.get("grant_id", ""))
+            number = int(params["issue_number"])
+            if number <= 0:
+                raise ValueError("A valid issue number is required.")
+            data = _call_github("GET", _repo_path(repo, f"/issues/{number}"))
+            return _result(self.tool_id, {
+                "repository": repo, "number": number, "title": data.get("title"),
+                "body": str(data.get("body") or "")[:20000],
+                "state": data.get("state"), "url": data.get("html_url"),
+                "labels": [label.get("name") for label in data.get("labels", [])],
+                "comments": data.get("comments", 0),
+            })
+        except Exception as exc:
+            return _error(self.tool_id, exc)
+
+
+@ToolRegistry.register("github_repository_get_pull_request")
+class GitHubRepositoryGetPullRequestTool(BaseTool):
+    tool_id = "github_repository_get_pull_request"
+    is_local = False
+
+    @property
+    def spec(self) -> ToolSpec:
+        return ToolSpec(
+            name=self.tool_id,
+            description="Read a pull request's description, state, draft status, source and target branches, and change statistics in an approved GitHub repository.",
+            parameters={"type": "object", "properties": {
+                "repository": {"type": "string"},
+                "pull_number": {"type": "integer"},
+                "grant_id": {"type": "string"},
+            }, "required": ["repository", "pull_number"]},
+            category="github",
+            timeout_seconds=30,
+        )
+
+    def execute(self, **params: Any) -> ToolResult:
+        try:
+            repo = _authorize(params["repository"], "read", params.get("grant_id", ""))
+            number = int(params["pull_number"])
+            if number <= 0:
+                raise ValueError("A valid pull request number is required.")
+            data = _call_github("GET", _repo_path(repo, f"/pulls/{number}"))
+            return _result(self.tool_id, {
+                "repository": repo, "number": number, "title": data.get("title"),
+                "body": str(data.get("body") or "")[:20000],
+                "state": data.get("state"), "draft": data.get("draft"),
+                "url": data.get("html_url"),
+                "head": data.get("head", {}).get("ref"),
+                "base": data.get("base", {}).get("ref"),
+                "changed_files": data.get("changed_files"),
+                "additions": data.get("additions"),
+                "deletions": data.get("deletions"),
+                "commits": data.get("commits"),
+            })
+        except Exception as exc:
+            return _error(self.tool_id, exc)
