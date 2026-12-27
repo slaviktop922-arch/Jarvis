@@ -44,7 +44,7 @@ jobs:
 
       - name: Upgrade vulnerable Python packages in the universal lock
         run: |
-          uv lock --upgrade-package pillow --upgrade-package transformers --upgrade-package ujson
+          uv lock --upgrade-package pillow --upgrade-package transformers --upgrade-package ujson --upgrade-package litellm
           python scripts/security/audit_dependencies.py python --lockfile uv.lock --output "$RUNNER_TEMP/python-audit.json"
 
       - name: Install stable Rust
