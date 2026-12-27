@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import secrets
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -200,27 +201,32 @@ def create_github_repository_router() -> APIRouter:
             raise HTTPException(status_code=400, detail="Decision must be once, always, or deny.")
         key = f"{repo}:{request.scope}"
         saved = config["permissions"].get(key)
+        if request.decision == "deny":
+            return {"authorized": False, "remembered": False, "repository": repo, "scope": request.scope}
         if saved == "deny":
             raise HTTPException(status_code=403, detail="Permission was previously denied for this repository and scope.")
         if saved == "always":
             return {"authorized": True, "remembered": True, "repository": repo, "scope": request.scope}
-        if request.decision == "deny":
-            return {"authorized": False, "remembered": False, "repository": repo, "scope": request.scope}
         if request.decision == "always":
             config["permissions"][key] = "always"
             _save(config)
             return {"authorized": True, "remembered": True, "repository": repo, "scope": request.scope}
         grant_id = secrets.token_urlsafe(24)
         with _lock:
-            _once_grants[grant_id] = {"repository": repo, "scope": request.scope}
+            _once_grants[grant_id] = {
+                "repository": repo,
+                "scope": request.scope,
+                "expires_at": time.time() + 300,
+            }
         return {"authorized": True, "remembered": False, "grant_id": grant_id, "repository": repo, "scope": request.scope}
 
     @router.post("/authorize/consume/{grant_id}")
     def consume_grant(grant_id: str) -> dict[str, Any]:
         with _lock:
             grant = _once_grants.pop(grant_id, None)
-        if grant is None:
-            raise HTTPException(status_code=403, detail="One-time permission is invalid or already used.")
+        if grant is None or grant.get("expires_at", 0) <= time.time():
+            raise HTTPException(status_code=403, detail="One-time permission is invalid, expired, or already used.")
+        grant.pop("expires_at", None)
         return {"authorized": True, **grant}
 
     return router
