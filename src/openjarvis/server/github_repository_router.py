@@ -14,13 +14,12 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
 
 from openjarvis.core.config import DEFAULT_CONFIG_DIR
 from openjarvis.core.paths import get_config_dir, get_tenant_subject
 from openjarvis.security.file_utils import secure_write_json
-
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
 
 _TOKEN_PATH = DEFAULT_CONFIG_DIR / "connectors" / "github.json"
 _API = "https://api.github.com"
