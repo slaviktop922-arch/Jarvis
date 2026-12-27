@@ -506,7 +506,8 @@ def serve(
                         selected_cls, "accepts_tools", False
                     ) and AgentRegistry.contains("orchestrator"):
                         logger.info(
-                            "YouTube Agent requires tool calling; switching server agent %s to orchestrator",
+                            "YouTube Agent requires tool calling; switching server agent "
+                            "%s to orchestrator",
                             agent_key,
                         )
                         agent_key = "orchestrator"
@@ -545,11 +546,16 @@ def serve(
                             t.spec.name for t in tools
                         }:
                             youtube_instruction = (
-                                "\n\nYouTube Agent instructions: When the user asks to find/search YouTube videos, "
-                                "you MUST call youtube_search with the user's topic and return the actual results, "
-                                "including video titles, channel names, and clickable URLs. Do not replace a search "
-                                "with suggestions for search phrases. For a supplied YouTube URL, use "
-                                "youtube_video_info; when asked to open/share a video, use youtube_open_video."
+                                "\n\nYouTube Agent instructions: When the user asks to find/search "
+                                "YouTube videos, "
+                                "you MUST call youtube_search with the user's topic and "
+                                "return the actual results, "
+                                "including video titles, channel names, and clickable "
+                                "URLs. Do not replace a search "
+                                "with suggestions for search phrases. For a supplied "
+                                "YouTube URL, use "
+                                "youtube_video_info; when asked to open/share a video, "
+                                "use youtube_open_video."
                             )
                             existing_prompt = str(
                                 agent_kwargs.get("system_prompt", "") or ""
