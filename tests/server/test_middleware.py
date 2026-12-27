@@ -128,6 +128,11 @@ class TestSpeechHeaders:
         csp = SECURITY_HEADERS["Content-Security-Policy"]
         assert "media-src 'self' blob:" in csp
 
+    def test_csp_allows_hugging_face_hub(self):
+        """The offline GGUF catalogue calls the public Hugging Face Hub API."""
+        csp = SECURITY_HEADERS["Content-Security-Policy"]
+        assert "connect-src 'self' https://huggingface.co https://*.huggingface.co;" in csp
+
     def test_microphone_allowed_for_same_origin(self):
         """An empty allowlist would block the chat UI's own voice input."""
         policy = SECURITY_HEADERS["Permissions-Policy"]
