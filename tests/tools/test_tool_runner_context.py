@@ -1,4 +1,5 @@
 """Background tool workers must retain request-scoped context variables."""
+
 from __future__ import annotations
 
 from contextvars import ContextVar
