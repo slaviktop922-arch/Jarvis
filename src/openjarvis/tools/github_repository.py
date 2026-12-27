@@ -1,0 +1,274 @@
+"""GitHub repository tools with per-repository permission enforcement."""
+from __future__ import annotations
+
+import base64
+import json
+from typing import Any
+from urllib.parse import quote
+
+from openjarvis.core.registry import ToolRegistry
+from openjarvis.core.types import ToolResult
+from openjarvis.tools._stubs import BaseTool, ToolSpec
+
+
+def _call_github(method: str, path: str, **kwargs: Any) -> Any:
+    from openjarvis.server.github_repository_router import _github, _token
+
+    return _github(method, path, token=_token(), **kwargs)
+
+
+def _authorize(repository: str, scope: str, grant_id: str = "") -> str:
+    from openjarvis.server.github_repository_router import authorize_repository_action
+
+    return authorize_repository_action(repository, scope, grant_id)
+
+
+def _repo_path(repository: str, suffix: str = "") -> str:
+    parts = repository.strip().split("/")
+    if len(parts) != 2 or not all(parts) or any(part in {".", ".."} for part in parts):
+        raise ValueError("Repository must be in owner/name format.")
+    return f"/repos/{quote(parts[0], safe='')}/{quote(parts[1], safe='')}{suffix}"
+
+
+def _result(name: str, value: Any) -> ToolResult:
+    return ToolResult(
+        tool_name=name,
+        content=json.dumps(value, ensure_ascii=False, indent=2),
+        success=True,
+        metadata={"provider": "github"},
+    )
+
+
+def _error(name: str, exc: Exception) -> ToolResult:
+    return ToolResult(tool_name=name, content=f"GitHub operation blocked or failed: {exc}", success=False)
+
+
+@ToolRegistry.register("github_repository_list_files")
+class GitHubRepositoryListFilesTool(BaseTool):
+    tool_id = "github_repository_list_files"
+    is_local = False
+
+    @property
+    def spec(self) -> ToolSpec:
+        return ToolSpec(
+            name=self.tool_id,
+            description="List files and folders in a user-approved GitHub repository path. Only repositories explicitly enabled in Plugins are accessible. If permission is required, ask the user before retrying with a one-time grant.",
+            parameters={"type": "object", "properties": {
+                "repository": {"type": "string", "description": "Repository in owner/name format."},
+                "path": {"type": "string", "description": "Folder path, empty for repository root."},
+                "ref": {"type": "string", "description": "Branch, tag, or commit ref. Defaults to the repository default branch."},
+                "grant_id": {"type": "string", "description": "One-time approval token supplied by the approval UI, if requested."},
+            }, "required": ["repository"]},
+            category="github",
+            timeout_seconds=30,
+        )
+
+    def execute(self, **params: Any) -> ToolResult:
+        try:
+            repo = _authorize(params["repository"], "read", params.get("grant_id", ""))
+            path = str(params.get("path", "")).strip("/")
+            suffix = "/contents" + ("/" + quote(path, safe="/") if path else "")
+            query = {"ref": params["ref"]} if params.get("ref") else None
+            data = _call_github("GET", _repo_path(repo, suffix), params=query)
+            if isinstance(data, list):
+                data = [{"name": x.get("name"), "path": x.get("path"), "type": x.get("type"), "size": x.get("size")} for x in data]
+            return _result(self.tool_id, data)
+        except Exception as exc:
+            return _error(self.tool_id, exc)
+
+
+@ToolRegistry.register("github_repository_read_file")
+class GitHubRepositoryReadFileTool(BaseTool):
+    tool_id = "github_repository_read_file"
+    is_local = False
+
+    @property
+    def spec(self) -> ToolSpec:
+        return ToolSpec(
+            name=self.tool_id,
+            description="Read a text file from a user-approved GitHub repository. Repository access and read permission are checked on the server.",
+            parameters={"type": "object", "properties": {
+                "repository": {"type": "string"},
+                "path": {"type": "string"},
+                "ref": {"type": "string"},
+                "grant_id": {"type": "string"},
+            }, "required": ["repository", "path"]},
+            category="github",
+            timeout_seconds=30,
+        )
+
+    def execute(self, **params: Any) -> ToolResult:
+        try:
+            repo = _authorize(params["repository"], "read", params.get("grant_id", ""))
+            path = str(params["path"]).strip("/")
+            if not path or any(part in {".", ".."} for part in path.split("/")):
+                raise ValueError("A valid repository-relative file path is required.")
+            query = {"ref": params["ref"]} if params.get("ref") else None
+            data = _call_github("GET", _repo_path(repo, "/contents/" + quote(path, safe="/")), params=query)
+            if data.get("encoding") == "base64" and data.get("content"):
+                raw = base64.b64decode(data["content"])
+                text = raw.decode("utf-8")
+                return _result(self.tool_id, {"repository": repo, "path": path, "content": text, "sha": data.get("sha")})
+            return _result(self.tool_id, {"repository": repo, "path": path, "content": data.get("content", ""), "sha": data.get("sha")})
+        except Exception as exc:
+            return _error(self.tool_id, exc)
+
+
+@ToolRegistry.register("github_repository_create_branch")
+class GitHubRepositoryCreateBranchTool(BaseTool):
+    tool_id = "github_repository_create_branch"
+    is_local = False
+
+    @property
+    def spec(self) -> ToolSpec:
+        return ToolSpec(
+            name=self.tool_id,
+            description="Create a new branch in an approved GitHub repository. Requires write permission; never targets or modifies the default branch.",
+            parameters={"type": "object", "properties": {
+                "repository": {"type": "string"},
+                "branch": {"type": "string"},
+                "base": {"type": "string", "description": "Existing base branch; defaults to the repository default branch."},
+                "grant_id": {"type": "string"},
+            }, "required": ["repository", "branch"]},
+            category="github",
+            timeout_seconds=30,
+        )
+
+    def execute(self, **params: Any) -> ToolResult:
+        try:
+            repo = _authorize(params["repository"], "write", params.get("grant_id", ""))
+            branch = str(params["branch"]).strip()
+            if not branch or branch in {"main", "master"} or branch.startswith("/") or ".." in branch:
+                raise ValueError("Choose a safe feature branch name; main/master cannot be created or overwritten.")
+            repo_data = _call_github("GET", _repo_path(repo))
+            base = str(params.get("base") or repo_data.get("default_branch") or "main")
+            ref_data = _call_github("GET", _repo_path(repo, "/git/ref/heads/" + quote(base, safe="/")))
+            sha = ref_data["object"]["sha"]
+            created = _call_github("POST", _repo_path(repo, "/git/refs"), json={"ref": "refs/heads/" + branch, "sha": sha})
+            return _result(self.tool_id, {"repository": repo, "branch": branch, "base": base, "sha": created.get("object", {}).get("sha")})
+        except Exception as exc:
+            return _error(self.tool_id, exc)
+
+
+@ToolRegistry.register("github_repository_update_file")
+class GitHubRepositoryUpdateFileTool(BaseTool):
+    tool_id = "github_repository_update_file"
+    is_local = False
+
+    @property
+    def spec(self) -> ToolSpec:
+        return ToolSpec(
+            name=self.tool_id,
+            description="Create or update a text file on a non-default feature branch in an approved GitHub repository. Requires write permission.",
+            parameters={"type": "object", "properties": {
+                "repository": {"type": "string"},
+                "path": {"type": "string"},
+                "content": {"type": "string"},
+                "message": {"type": "string"},
+                "branch": {"type": "string"},
+                "grant_id": {"type": "string"},
+            }, "required": ["repository", "path", "content", "message", "branch"]},
+            category="github",
+            timeout_seconds=30,
+        )
+
+    def execute(self, **params: Any) -> ToolResult:
+        try:
+            repo = _authorize(params["repository"], "write", params.get("grant_id", ""))
+            path = str(params["path"]).strip("/")
+            branch = str(params["branch"]).strip()
+            if not path or any(part in {".", ".."} for part in path.split("/")):
+                raise ValueError("A valid repository-relative file path is required.")
+            if not branch or branch in {"main", "master"}:
+                raise ValueError("File changes must target a feature branch, not main/master.")
+            api_path = _repo_path(repo, "/contents/" + quote(path, safe="/"))
+            existing = _call_github("GET", api_path, params={"ref": branch})
+            payload = {
+                "message": str(params["message"])[:200],
+                "content": base64.b64encode(str(params["content"]).encode("utf-8")).decode("ascii"),
+                "branch": branch,
+            }
+            if isinstance(existing, dict) and existing.get("sha"):
+                payload["sha"] = existing["sha"]
+            updated = _call_github("PUT", api_path, json=payload)
+            return _result(self.tool_id, {"repository": repo, "path": path, "branch": branch, "commit_sha": updated.get("commit", {}).get("sha")})
+        except Exception as exc:
+            return _error(self.tool_id, exc)
+
+
+@ToolRegistry.register("github_repository_create_pull_request")
+class GitHubRepositoryCreatePullRequestTool(BaseTool):
+    tool_id = "github_repository_create_pull_request"
+    is_local = False
+
+    @property
+    def spec(self) -> ToolSpec:
+        return ToolSpec(
+            name=self.tool_id,
+            description="Open a pull request from a feature branch in an approved GitHub repository. Requires write permission. This tool does not merge pull requests.",
+            parameters={"type": "object", "properties": {
+                "repository": {"type": "string"},
+                "title": {"type": "string"},
+                "body": {"type": "string"},
+                "head": {"type": "string"},
+                "base": {"type": "string"},
+                "grant_id": {"type": "string"},
+            }, "required": ["repository", "title", "head"]},
+            category="github",
+            timeout_seconds=30,
+        )
+
+    def execute(self, **params: Any) -> ToolResult:
+        try:
+            repo = _authorize(params["repository"], "write", params.get("grant_id", ""))
+            head = str(params["head"]).strip()
+            base = str(params.get("base") or "main").strip()
+            if not head or head in {"main", "master"} or head == base:
+                raise ValueError("Pull requests must come from a feature branch into a different base branch.")
+            data = _call_github("POST", _repo_path(repo, "/pulls"), json={
+                "title": str(params["title"])[:250],
+                "body": str(params.get("body", "")),
+                "head": head,
+                "base": base,
+                "draft": True,
+            })
+            return _result(self.tool_id, {"number": data.get("number"), "url": data.get("html_url"), "state": data.get("state"), "draft": data.get("draft")})
+        except Exception as exc:
+            return _error(self.tool_id, exc)
+
+
+@ToolRegistry.register("github_actions_dispatch")
+class GitHubActionsDispatchTool(BaseTool):
+    tool_id = "github_actions_dispatch"
+    is_local = False
+
+    @property
+    def spec(self) -> ToolSpec:
+        return ToolSpec(
+            name=self.tool_id,
+            description="Dispatch a workflow in an approved GitHub repository. Requires the separate GitHub Actions permission. Never dispatches against an unapproved repository.",
+            parameters={"type": "object", "properties": {
+                "repository": {"type": "string"},
+                "workflow_id": {"type": "string"},
+                "ref": {"type": "string"},
+                "inputs": {"type": "object"},
+                "grant_id": {"type": "string"},
+            }, "required": ["repository", "workflow_id", "ref"]},
+            category="github",
+            timeout_seconds=30,
+        )
+
+    def execute(self, **params: Any) -> ToolResult:
+        try:
+            repo = _authorize(params["repository"], "actions", params.get("grant_id", ""))
+            workflow = str(params["workflow_id"]).strip()
+            ref = str(params["ref"]).strip()
+            if not workflow or "/" in workflow or not ref or ref in {"main", "master"}:
+                raise ValueError("Specify a workflow ID and a non-default feature branch ref.")
+            _call_github("POST", _repo_path(repo, "/actions/workflows/" + quote(workflow, safe="") + "/dispatches"), json={
+                "ref": ref,
+                "inputs": params.get("inputs") or {},
+            })
+            return _result(self.tool_id, {"repository": repo, "workflow_id": workflow, "ref": ref, "dispatched": True})
+        except Exception as exc:
+            return _error(self.tool_id, exc)
