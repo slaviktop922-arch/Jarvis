@@ -13,13 +13,13 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import (
     APIRouter,
+    File,
     HTTPException,
     Request,
     Response,
+    UploadFile,
     WebSocket,
     WebSocketDisconnect,
-    UploadFile,
-    File,
 )
 from pydantic import BaseModel
 
@@ -647,7 +647,9 @@ async def youtube_agent_status(request: Request):
 
 
 @skills_router.put("/plugins/youtube-agent")
-async def set_youtube_agent_status(payload: YouTubePluginToggleRequest, request: Request):
+async def set_youtube_agent_status(
+    payload: YouTubePluginToggleRequest, request: Request
+):
     """Enable or disable YouTube tools for the next server runtime."""
     from openjarvis.plugins.youtube_agent import set_enabled
 
@@ -665,7 +667,12 @@ async def list_skills(request: Request):
     if root.exists():
         for manifest in sorted(root.rglob("SKILL.md")):
             try:
-                skills.append({"name": manifest.parent.name, "source": manifest.parent.parent.name})
+                skills.append(
+                    {
+                        "name": manifest.parent.name,
+                        "source": manifest.parent.parent.name,
+                    }
+                )
             except OSError:
                 continue
     return {"skills": skills}
@@ -686,7 +693,9 @@ async def upload_skill_archive(request: Request, file: UploadFile = File(...)):
     try:
         payload = await file.read()
         if not payload or len(payload) > 50 * 1024 * 1024:
-            raise HTTPException(status_code=413, detail="ZIP archive is empty or larger than 50 MB.")
+            raise HTTPException(
+                status_code=413, detail="ZIP archive is empty or larger than 50 MB."
+            )
         with tempfile.TemporaryDirectory(prefix="jarvis-skill-upload-") as temp:
             temp_root = Path(temp)
             archive_path = temp_root / "upload.zip"
@@ -698,14 +707,26 @@ async def upload_skill_archive(request: Request, file: UploadFile = File(...)):
                 with zipfile.ZipFile(archive_path) as archive:
                     for info in archive.infolist():
                         member = PurePosixPath(info.filename)
-                        if member.is_absolute() or ".." in member.parts or not member.parts:
-                            raise HTTPException(status_code=400, detail="Unsafe path in ZIP archive.")
+                        if (
+                            member.is_absolute()
+                            or ".." in member.parts
+                            or not member.parts
+                        ):
+                            raise HTTPException(
+                                status_code=400, detail="Unsafe path in ZIP archive."
+                            )
                         mode = (info.external_attr >> 16) & 0o170000
                         if mode == 0o120000:
-                            raise HTTPException(status_code=400, detail="Symbolic links are not allowed in plugin ZIPs.")
+                            raise HTTPException(
+                                status_code=400,
+                                detail="Symbolic links are not allowed in plugin ZIPs.",
+                            )
                         total_uncompressed += info.file_size
                         if total_uncompressed > 150 * 1024 * 1024:
-                            raise HTTPException(status_code=413, detail="Expanded ZIP archive is too large.")
+                            raise HTTPException(
+                                status_code=413,
+                                detail="Expanded ZIP archive is too large.",
+                            )
                         target = extract_root.joinpath(*member.parts)
                         if info.is_dir():
                             target.mkdir(parents=True, exist_ok=True)
@@ -713,16 +734,27 @@ async def upload_skill_archive(request: Request, file: UploadFile = File(...)):
                             target.parent.mkdir(parents=True, exist_ok=True)
                             with archive.open(info) as src, target.open("wb") as dst:
                                 import shutil
+
                                 shutil.copyfileobj(src, dst)
             except zipfile.BadZipFile:
-                raise HTTPException(status_code=400, detail="The selected file is not a valid ZIP archive.") from None
+                raise HTTPException(
+                    status_code=400,
+                    detail="The selected file is not a valid ZIP archive.",
+                ) from None
 
-            manifests = list(extract_root.rglob("SKILL.md")) + list(extract_root.rglob("skill.md"))
+            manifests = list(extract_root.rglob("SKILL.md")) + list(
+                extract_root.rglob("skill.md")
+            )
             if not manifests:
-                raise HTTPException(status_code=400, detail="No SKILL.md files found in this plugin archive.")
+                raise HTTPException(
+                    status_code=400,
+                    detail="No SKILL.md files found in this plugin archive.",
+                )
             # Keep only one canonical file per skill directory.
             unique = {path.parent.resolve(): path for path in manifests}
-            importer = SkillImporter(SkillParser(), ToolTranslator(), target_root=get_config_dir() / "skills")
+            importer = SkillImporter(
+                SkillParser(), ToolTranslator(), target_root=get_config_dir() / "skills"
+            )
             results = []
             source_name = "youtube-agent"
             for skill_md in sorted(unique.values()):
@@ -732,7 +764,12 @@ async def upload_skill_archive(request: Request, file: UploadFile = File(...)):
                 try:
                     text = skill_md.read_text(encoding="utf-8")
                     import yaml
-                    body = text.split("---", 2)[2] if text.startswith("---") and text.count("---") >= 2 else ""
+
+                    body = (
+                        text.split("---", 2)[2]
+                        if text.startswith("---") and text.count("---") >= 2
+                        else ""
+                    )
                     front = yaml.safe_load(text.split("---", 2)[1]) if body else {}
                     if isinstance(front, dict):
                         name = str(front.get("name") or name)
@@ -741,15 +778,36 @@ async def upload_skill_archive(request: Request, file: UploadFile = File(...)):
                         description = ""
                 except Exception:
                     description = ""
-                resolved = ResolvedSkill(name=name, source=source_name, path=skill_dir,
-                    category=rel.parent.as_posix(), description=description, commit="local-zip")
-                result = importer.import_skill(resolved, with_scripts=True, force=True, confirm_dangerous=False)
-                results.append({"name": name, "success": result.success, "skipped": result.skipped,
-                    "scripts_imported": result.scripts_imported, "warnings": result.warnings,
-                    "dangerous_capabilities": result.dangerous_capabilities})
-            installed = sum(1 for item in results if item["success"] and not item["skipped"])
-            return {"status": "ok" if installed else "partial", "installed": installed,
-                    "total": len(results), "results": results}
+                resolved = ResolvedSkill(
+                    name=name,
+                    source=source_name,
+                    path=skill_dir,
+                    category=rel.parent.as_posix(),
+                    description=description,
+                    commit="local-zip",
+                )
+                result = importer.import_skill(
+                    resolved, with_scripts=True, force=True, confirm_dangerous=False
+                )
+                results.append(
+                    {
+                        "name": name,
+                        "success": result.success,
+                        "skipped": result.skipped,
+                        "scripts_imported": result.scripts_imported,
+                        "warnings": result.warnings,
+                        "dangerous_capabilities": result.dangerous_capabilities,
+                    }
+                )
+            installed = sum(
+                1 for item in results if item["success"] and not item["skipped"]
+            )
+            return {
+                "status": "ok" if installed else "partial",
+                "installed": installed,
+                "total": len(results),
+                "results": results,
+            }
     finally:
         await file.close()
 
@@ -759,6 +817,7 @@ async def remove_skill(skill_name: str, request: Request):
     """Remove an installed external skill."""
     import re
     import shutil
+
     from openjarvis.core.paths import get_config_dir
 
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", skill_name):
@@ -1365,11 +1424,14 @@ async def synthesize_speech(request: Request, body: SpeechSynthesizeRequest):
         quota_exhausted = status_code == 429 or (
             "RESOURCE_EXHAUSTED" in error_text
             or "QUOTA EXCEEDED" in error_text
-            or "429" in error_text and "QUOTA" in error_text
+            or "429" in error_text
+            and "QUOTA" in error_text
         )
         if not quota_exhausted:
             logger.exception("Speech synthesis failed")
-            raise HTTPException(status_code=502, detail="Speech synthesis provider failed") from exc
+            raise HTTPException(
+                status_code=502, detail="Speech synthesis provider failed"
+            ) from exc
 
         failed_backend_id = getattr(backend, "backend_id", "")
         logger.warning(
