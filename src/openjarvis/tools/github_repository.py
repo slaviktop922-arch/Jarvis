@@ -671,7 +671,9 @@ class GitHubActionsGetJobLogsTool(BaseTool):
 
     def execute(self, **params: Any) -> ToolResult:
         try:
-            repo = _authorize(params["repository"], "actions", params.get("grant_id", ""))
+            repo = _authorize(
+                params["repository"], "actions", params.get("grant_id", "")
+            )
             job_id = int(params["job_id"])
             if job_id <= 0:
                 raise ValueError("A valid workflow job ID is required.")
