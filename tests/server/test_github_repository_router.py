@@ -147,3 +147,39 @@ def test_chat_permission_deny_blocks_the_pending_scope(github_client):
     assert response.status_code == 200
     with pytest.raises(PermissionError, match="denied"):
         authorize_repository_action("octocat/demo", "actions")
+
+
+@pytest.mark.skipif(not HAS_FASTAPI, reason="fastapi not installed")
+def test_github_approval_requests_and_grants_are_tenant_isolated(github_client):
+    from openjarvis.core.paths import tenant_context
+    from openjarvis.server.github_repository_router import authorize_repository_action
+
+    client, _ = github_client
+    with tenant_context("account-a"):
+        with pytest.raises(PermissionError, match="approval card"):
+            authorize_repository_action("octocat/demo", "read")
+        request_a = client.get("/v1/plugins/github/requests/pending").json()["requests"][0]["id"]
+
+    with tenant_context("account-b"):
+        assert client.get("/v1/plugins/github/requests/pending").json()["requests"] == []
+        denied_cross_account = client.post(
+            f"/v1/plugins/github/requests/{request_a}/decision",
+            json={"decision": "once"},
+        )
+        assert denied_cross_account.status_code == 404
+        with pytest.raises(PermissionError, match="approval card"):
+            authorize_repository_action("octocat/demo", "read")
+        request_b = client.get("/v1/plugins/github/requests/pending").json()["requests"][0]["id"]
+
+    with tenant_context("account-a"):
+        approved = client.post(
+            f"/v1/plugins/github/requests/{request_a}/decision",
+            json={"decision": "once"},
+        )
+        assert approved.status_code == 200
+        assert authorize_repository_action("octocat/demo", "read") == "octocat/demo"
+
+    with tenant_context("account-b"):
+        assert client.get("/v1/plugins/github/requests/pending").json()["requests"][0]["id"] == request_b
+        with pytest.raises(PermissionError, match="approval card"):
+            authorize_repository_action("octocat/demo", "read")
