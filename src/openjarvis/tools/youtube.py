@@ -15,7 +15,10 @@ from openjarvis.tools._stubs import BaseTool, ToolSpec
 
 _BASE = "https://www.youtube.com"
 _HEADERS = {
-    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36"
+    "User-Agent": (
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+        "Chrome/120 Safari/537.36"
+    )
 }
 
 
@@ -100,7 +103,10 @@ class YouTubeSearchTool(BaseTool):
     def spec(self) -> ToolSpec:
         return ToolSpec(
             name="youtube_search",
-            description="Search YouTube videos by a natural-language query. Return titles, channel names, URLs and view counts when available.",
+            description=(
+                "Search YouTube videos by a natural-language query. Return titles, "
+                "channel names, URLs and view counts when available."
+            ),
             parameters={
                 "type": "object",
                 "properties": {
@@ -143,7 +149,10 @@ class YouTubeSearchTool(BaseTool):
             if not data:
                 return ToolResult(
                     tool_name=self.tool_id,
-                    content="YouTube не вернул данные поиска. Попробуй другой запрос или повтори позже.",
+                    content=(
+                        "YouTube не вернул данные поиска. Попробуй другой запрос "
+                        "или повтори позже."
+                    ),
                     success=False,
                 )
             results: list[str] = []
@@ -169,7 +178,13 @@ class YouTubeSearchTool(BaseTool):
                             published = _text(renderer.get("publishedTimeText"))
                             url = f"https://www.youtube.com/watch?v={video_id}"
                             results.append(
-                                f"{len(results) + 1}. **{title}**\n   Канал: {channel or 'не указан'} | Просмотры: {views or 'нет данных'} | Дата: {published or 'не указана'}\n   {url}"
+                                (
+                                    f"{len(results) + 1}. **{title}**\n"
+                                    f"   Канал: {channel or 'не указан'} | "
+                                    f"Просмотры: {views or 'нет данных'} | "
+                                    f"Дата: {published or 'не указана'}\n"
+                                    f"   {url}"
+                                )
                             )
                     for child in node.values():
                         walk(child)
@@ -214,7 +229,11 @@ class YouTubeVideoInfoTool(BaseTool):
     def spec(self) -> ToolSpec:
         return ToolSpec(
             name="youtube_video_info",
-            description="Get public metadata for a YouTube video from its URL or 11-character video ID, including title, creator, thumbnail and canonical URL.",
+            description=(
+                "Get public metadata for a YouTube video from its URL or "
+                "11-character video ID, including title, creator, thumbnail "
+                "and canonical URL."
+            ),
             parameters={
                 "type": "object",
                 "properties": {
@@ -254,7 +273,10 @@ class YouTubeVideoInfoTool(BaseTool):
                 f"Канал: {data.get('author_name', 'не указан')}\n"
                 f"Ссылка: {url}\n"
                 f"Миниатюра: {data.get('thumbnail_url', '')}\n"
-                "Примечание: публичный oEmbed не предоставляет точное число просмотров, лайков или длительность."
+                (
+                    "Примечание: публичный oEmbed не предоставляет точное число "
+                    "просмотров, лайков или длительность."
+                )
             )
             return ToolResult(
                 tool_name=self.tool_id,
@@ -270,7 +292,10 @@ class YouTubeVideoInfoTool(BaseTool):
         except httpx.HTTPStatusError as exc:
             return ToolResult(
                 tool_name=self.tool_id,
-                content=f"YouTube не предоставил публичную информацию об этом видео (HTTP {exc.response.status_code}). Проверь ссылку и доступность ролика.",
+                content=(
+                    "YouTube не предоставил публичную информацию об этом видео "
+                    f"(HTTP {exc.response.status_code}). Проверь ссылку и доступность ролика."
+                ),
                 success=False,
             )
         except httpx.HTTPError as exc:
@@ -290,7 +315,10 @@ class YouTubeOpenVideoTool(BaseTool):
     def spec(self) -> ToolSpec:
         return ToolSpec(
             name="youtube_open_video",
-            description="Resolve a YouTube URL or video ID into a safe canonical watch URL so Jarvis can share the link with the user.",
+            description=(
+                "Resolve a YouTube URL or video ID into a safe canonical watch "
+                "URL so Jarvis can share the link with the user."
+            ),
             parameters={
                 "type": "object",
                 "properties": {
