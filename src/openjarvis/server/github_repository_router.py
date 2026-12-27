@@ -76,7 +76,7 @@ def _config() -> dict[str, Any]:
         "repositories": sorted({item for item in repositories if isinstance(item, str)}),
         "permissions": {
             key: value for key, value in permissions.items()
-            if isinstance(key, str) and value in {"always", "deny"}
+            if isinstance(key, str) and isinstance(value, str) and value in {"always", "deny"}
         },
     }
 
