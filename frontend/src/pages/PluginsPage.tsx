@@ -198,6 +198,9 @@ export function PluginsPage() {
 
           {github?.connected && !githubLoading && (
             <>
+              <p className="mt-4 text-xs leading-relaxed" style={{ color: 'var(--color-text-tertiary)' }}>
+                The connected token needs repository metadata and contents access, Issues read, Pull requests read/write, and Actions read/write. Jarvis still enforces this repository allowlist independently of the token.
+              </p>
               <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>Allowed repositories</h3>
                 <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>{selectedRepos.length} selected</span>
