@@ -286,6 +286,8 @@ DEFAULT_TOOL_CAPABILITIES: Dict[str, List[str]] = {
     "github_repository_list_pull_requests": [Capability.NETWORK_FETCH],
     "github_repository_read_file": [Capability.NETWORK_FETCH],
     "github_repository_update_file": [Capability.NETWORK_FETCH],
+    "youtube_open_video": [Capability.NETWORK_FETCH],
+    "youtube_search": [Capability.NETWORK_FETCH],
     "youtube_video_info": [Capability.NETWORK_FETCH],
     "image_generate": [Capability.NETWORK_FETCH, Capability.FILE_WRITE],
     "kg_add_entity": [Capability.MEMORY_WRITE],
