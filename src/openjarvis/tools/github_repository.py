@@ -149,8 +149,12 @@ class GitHubRepositoryReadFileTool(BaseTool):
             data = _call_github("GET", _repo_path(repo, "/contents/" + quote(path, safe="/")), params=query)
             if data.get("encoding") == "base64" and data.get("content"):
                 raw = base64.b64decode(data["content"])
-                text = raw.decode("utf-8")
-                return _result(self.tool_id, {"repository": repo, "path": path, "content": text, "sha": data.get("sha")})
+                truncated = len(raw) > 50000
+                text = raw[:50000].decode("utf-8", errors="replace")
+                return _result(self.tool_id, {
+                    "repository": repo, "path": path, "content": text,
+                    "sha": data.get("sha"), "truncated": truncated,
+                })
             return _result(self.tool_id, {"repository": repo, "path": path, "content": data.get("content", ""), "sha": data.get("sha")})
         except Exception as exc:
             return _error(self.tool_id, exc)
@@ -221,9 +225,12 @@ class GitHubRepositoryUpdateFileTool(BaseTool):
             if not path or any(part in {".", ".."} for part in path.split("/")):
                 raise ValueError("A valid repository-relative file path is required.")
             api_path = _repo_path(repo, "/contents/" + quote(path, safe="/"))
+            content = str(params["content"])
+            if len(content.encode("utf-8")) > 200000:
+                raise ValueError("File content exceeds the 200 KB per-operation limit.")
             payload = {
                 "message": str(params["message"])[:200],
-                "content": base64.b64encode(str(params["content"]).encode("utf-8")).decode("ascii"),
+                "content": base64.b64encode(content.encode("utf-8")).decode("ascii"),
                 "branch": branch,
             }
             if params.get("sha"):
