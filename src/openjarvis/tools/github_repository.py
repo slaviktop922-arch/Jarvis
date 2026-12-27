@@ -289,3 +289,81 @@ class GitHubActionsDispatchTool(BaseTool):
             return _result(self.tool_id, {"repository": repo, "workflow_id": workflow, "ref": ref, "dispatched": True})
         except Exception as exc:
             return _error(self.tool_id, exc)
+
+
+@ToolRegistry.register("github_repository_list_issues")
+class GitHubRepositoryListIssuesTool(BaseTool):
+    tool_id = "github_repository_list_issues"
+    is_local = False
+
+    @property
+    def spec(self) -> ToolSpec:
+        return ToolSpec(
+            name=self.tool_id,
+            description="List issues in a user-approved GitHub repository. Pull requests are excluded from this issue list.",
+            parameters={"type": "object", "properties": {
+                "repository": {"type": "string"},
+                "state": {"type": "string", "enum": ["open", "closed", "all"]},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50},
+                "grant_id": {"type": "string"},
+            }, "required": ["repository"]},
+            category="github",
+            timeout_seconds=30,
+        )
+
+    def execute(self, **params: Any) -> ToolResult:
+        try:
+            repo = _authorize(params["repository"], "read", params.get("grant_id", ""))
+            limit = max(1, min(int(params.get("limit", 20)), 50))
+            data = _call_github("GET", _repo_path(repo, "/issues"), params={
+                "state": params.get("state", "open"), "per_page": limit,
+            })
+            issues = [
+                {"number": item.get("number"), "title": item.get("title"),
+                 "state": item.get("state"), "url": item.get("html_url"),
+                 "labels": [label.get("name") for label in item.get("labels", [])]}
+                for item in data if isinstance(item, dict) and "pull_request" not in item
+            ]
+            return _result(self.tool_id, issues)
+        except Exception as exc:
+            return _error(self.tool_id, exc)
+
+
+@ToolRegistry.register("github_repository_list_pull_requests")
+class GitHubRepositoryListPullRequestsTool(BaseTool):
+    tool_id = "github_repository_list_pull_requests"
+    is_local = False
+
+    @property
+    def spec(self) -> ToolSpec:
+        return ToolSpec(
+            name=self.tool_id,
+            description="List pull requests in a user-approved GitHub repository, including branch names and review state.",
+            parameters={"type": "object", "properties": {
+                "repository": {"type": "string"},
+                "state": {"type": "string", "enum": ["open", "closed", "all"]},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50},
+                "grant_id": {"type": "string"},
+            }, "required": ["repository"]},
+            category="github",
+            timeout_seconds=30,
+        )
+
+    def execute(self, **params: Any) -> ToolResult:
+        try:
+            repo = _authorize(params["repository"], "read", params.get("grant_id", ""))
+            limit = max(1, min(int(params.get("limit", 20)), 50))
+            data = _call_github("GET", _repo_path(repo, "/pulls"), params={
+                "state": params.get("state", "open"), "per_page": limit,
+            })
+            prs = [
+                {"number": item.get("number"), "title": item.get("title"),
+                 "state": item.get("state"), "draft": item.get("draft"),
+                 "url": item.get("html_url"),
+                 "head": item.get("head", {}).get("ref"),
+                 "base": item.get("base", {}).get("ref")}
+                for item in data if isinstance(item, dict)
+            ]
+            return _result(self.tool_id, prs)
+        except Exception as exc:
+            return _error(self.tool_id, exc)
