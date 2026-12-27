@@ -16,6 +16,9 @@ def github_client(monkeypatch):
     import openjarvis.server.github_repository_router as github
 
     state = {"repositories": ["octocat/demo"], "permissions": {}}
+    monkeypatch.setattr(github, "_pending_requests", {})
+    monkeypatch.setattr(github, "_once_grants", {})
+    monkeypatch.setattr(github, "_temporary_denials", {})
     monkeypatch.setattr(github, "_token", lambda: "test-token")
     monkeypatch.setattr(github, "_config", lambda: {
         "repositories": list(state["repositories"]),
@@ -90,3 +93,57 @@ def test_deny_rule_blocks_future_requests(github_client):
         "repository": "octocat/demo", "scope": "read", "decision": "once"
     })
     assert response.status_code == 403
+
+
+@pytest.mark.skipif(not HAS_FASTAPI, reason="fastapi not installed")
+def test_chat_permission_request_once_grant_is_consumed_by_next_tool_call(github_client):
+    from openjarvis.server.github_repository_router import authorize_repository_action
+
+    client, _ = github_client
+    with pytest.raises(PermissionError, match="approval card"):
+        authorize_repository_action("octocat/demo", "read")
+    requests = client.get("/v1/plugins/github/requests/pending").json()["requests"]
+    assert len(requests) == 1
+    request_id = requests[0]["id"]
+    approved = client.post(
+        f"/v1/plugins/github/requests/{request_id}/decision",
+        json={"decision": "once"},
+    )
+    assert approved.status_code == 200
+    assert authorize_repository_action("octocat/demo", "read") == "octocat/demo"
+    with pytest.raises(PermissionError, match="approval card"):
+        authorize_repository_action("octocat/demo", "read")
+
+
+@pytest.mark.skipif(not HAS_FASTAPI, reason="fastapi not installed")
+def test_chat_permission_always_allow_is_remembered(github_client):
+    from openjarvis.server.github_repository_router import authorize_repository_action
+
+    client, state = github_client
+    with pytest.raises(PermissionError, match="approval card"):
+        authorize_repository_action("octocat/demo", "write")
+    request_id = client.get("/v1/plugins/github/requests/pending").json()["requests"][0]["id"]
+    response = client.post(
+        f"/v1/plugins/github/requests/{request_id}/decision",
+        json={"decision": "always"},
+    )
+    assert response.status_code == 200
+    assert state["permissions"]["octocat/demo:write"] == "always"
+    assert authorize_repository_action("octocat/demo", "write") == "octocat/demo"
+
+
+@pytest.mark.skipif(not HAS_FASTAPI, reason="fastapi not installed")
+def test_chat_permission_deny_blocks_the_pending_scope(github_client):
+    from openjarvis.server.github_repository_router import authorize_repository_action
+
+    client, _ = github_client
+    with pytest.raises(PermissionError, match="approval card"):
+        authorize_repository_action("octocat/demo", "actions")
+    request_id = client.get("/v1/plugins/github/requests/pending").json()["requests"][0]["id"]
+    response = client.post(
+        f"/v1/plugins/github/requests/{request_id}/decision",
+        json={"decision": "deny"},
+    )
+    assert response.status_code == 200
+    with pytest.raises(PermissionError, match="denied"):
+        authorize_repository_action("octocat/demo", "actions")
