@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from typing import Any
 from urllib.parse import quote
 
@@ -21,6 +22,22 @@ def _authorize(repository: str, scope: str, grant_id: str = "") -> str:
     from openjarvis.server.github_repository_router import authorize_repository_action
 
     return authorize_repository_action(repository, scope, grant_id)
+
+
+def _safe_branch_name(value: str) -> str:
+    branch = value.strip()
+    if (
+        not branch
+        or branch in {"main", "master"}
+        or len(branch) > 120
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", branch)
+        or ".." in branch
+        or "//" in branch
+        or branch.endswith(("/", "."))
+        or branch.endswith(".lock")
+    ):
+        raise ValueError("Use a valid feature branch name; main/master are not write targets.")
+    return branch
 
 
 def _repo_path(repository: str, suffix: str = "") -> str:
@@ -72,6 +89,8 @@ class GitHubRepositoryListFilesTool(BaseTool):
             data = _call_github("GET", _repo_path(repo, suffix), params=query)
             if isinstance(data, list):
                 data = [{"name": x.get("name"), "path": x.get("path"), "type": x.get("type"), "size": x.get("size")} for x in data]
+            elif isinstance(data, dict):
+                data = {key: data.get(key) for key in ("name", "path", "type", "size", "sha")}
             return _result(self.tool_id, data)
         except Exception as exc:
             return _error(self.tool_id, exc)
@@ -137,9 +156,7 @@ class GitHubRepositoryCreateBranchTool(BaseTool):
     def execute(self, **params: Any) -> ToolResult:
         try:
             repo = _authorize(params["repository"], "write", params.get("grant_id", ""))
-            branch = str(params["branch"]).strip()
-            if not branch or branch in {"main", "master"} or branch.startswith("/") or ".." in branch:
-                raise ValueError("Choose a safe feature branch name; main/master cannot be created or overwritten.")
+            branch = _safe_branch_name(str(params["branch"]))
             repo_data = _call_github("GET", _repo_path(repo))
             base = str(params.get("base") or repo_data.get("default_branch") or "main")
             ref_data = _call_github("GET", _repo_path(repo, "/git/ref/heads/" + quote(base, safe="/")))
@@ -177,11 +194,9 @@ class GitHubRepositoryUpdateFileTool(BaseTool):
         try:
             repo = _authorize(params["repository"], "write", params.get("grant_id", ""))
             path = str(params["path"]).strip("/")
-            branch = str(params["branch"]).strip()
+            branch = _safe_branch_name(str(params["branch"]))
             if not path or any(part in {".", ".."} for part in path.split("/")):
                 raise ValueError("A valid repository-relative file path is required.")
-            if not branch or branch in {"main", "master"}:
-                raise ValueError("File changes must target a feature branch, not main/master.")
             api_path = _repo_path(repo, "/contents/" + quote(path, safe="/"))
             payload = {
                 "message": str(params["message"])[:200],
