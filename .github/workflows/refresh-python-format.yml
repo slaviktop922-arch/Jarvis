@@ -1,0 +1,53 @@
+name: Complete Ruff formatting baseline
+
+on:
+  push:
+    branches: [feature/github-repository-agent]
+    paths:
+      - .github/workflows/refresh-python-format.yml
+
+permissions:
+  contents: write
+
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+      - name: Install lint dependencies
+        run: uv sync --extra dev --extra framework-comparison --extra server
+      - name: Format remaining files
+        run: |
+          uv run ruff format \
+            src/openjarvis/connectors/oauth.py \
+            src/openjarvis/server/auth_middleware.py \
+            src/openjarvis/server/google_auth_router.py \
+            src/openjarvis/server/sync_router.py \
+            tests/connectors/test_oauth_tenant_paths.py \
+            tests/deploy/test_render_entrypoint.py \
+            tests/server/test_cloud_router.py \
+            tests/server/test_routes.py \
+            tests/server/test_speech_routes.py \
+            tests/speech/test_google_gemini.py \
+            tests/speech/test_voice_selection.py
+          uv run ruff format --check src/ tests/
+          uv run ruff check src/ tests/
+      - name: Commit formatting
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/openjarvis/connectors/oauth.py src/openjarvis/server/auth_middleware.py src/openjarvis/server/google_auth_router.py src/openjarvis/server/sync_router.py tests/connectors/test_oauth_tenant_paths.py tests/deploy/test_render_entrypoint.py tests/server/test_cloud_router.py tests/server/test_routes.py tests/server/test_speech_routes.py tests/speech/test_google_gemini.py tests/speech/test_voice_selection.py
+          if git diff --cached --quiet; then
+            echo "No formatting changes needed"
+          else
+            git commit -m "Format remaining Python files"
+            git push origin "HEAD:${{ github.ref_name }}"
+          fi
