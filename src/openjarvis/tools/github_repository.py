@@ -40,14 +40,23 @@ def _call_github_text(path: str) -> str:
     response.raise_for_status()
     content = response.content
     if content.startswith(b"PK"):
+        parts: list[str] = []
+        remaining = 50000
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
             names = sorted(name for name in archive.namelist() if name.lower().endswith(".txt"))
-            text = "\n\n".join(
-                archive.read(name).decode("utf-8", errors="replace")
-                for name in names
-            )
+            for name in names:
+                if remaining <= 0:
+                    break
+                with archive.open(name) as log_file:
+                    chunk = log_file.read(remaining + 1)
+                if len(chunk) > remaining:
+                    chunk = chunk[:remaining]
+                decoded = chunk.decode("utf-8", errors="replace")
+                parts.append(decoded)
+                remaining -= len(chunk)
+        text = "\n\n".join(parts)
     else:
-        text = response.text
+        text = response.text[:50000]
     return text[:50000]
 
 
