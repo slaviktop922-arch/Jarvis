@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, Power, CheckCircle2, AlertCircle, RefreshCw, Github, ShieldCheck, Save, Trash2 } from 'lucide-react';
+import { Loader2, Power, CheckCircle2, AlertCircle, RefreshCw, GitBranch, ShieldCheck, Save, Trash2 } from 'lucide-react';
 import { Youtube } from '../components/icons/Youtube';
 import { apiFetch } from '../lib/api';
 
@@ -170,7 +170,7 @@ export function PluginsPage() {
         <section className="mt-5 rounded-2xl p-5 md:p-6" style={{ background: 'var(--color-bg-secondary)', border: '1px solid var(--color-border)' }}>
           <div className="flex flex-wrap items-start gap-4">
             <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl" style={{ background: 'color-mix(in srgb, var(--color-accent) 14%, transparent)' }}>
-              <Github size={30} style={{ color: 'var(--color-text)' }} />
+              <GitBranch size={30} style={{ color: 'var(--color-text)' }} />
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
