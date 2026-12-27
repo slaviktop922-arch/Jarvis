@@ -102,7 +102,7 @@ class _BoundedToolRunner:
                 except queue.Empty:
                     break
                 if item is not _STOP_WORKER:
-                    future, _, _ = item
+                    future, _, _, _ = item
                     future.cancel()
                 self._queue.task_done()
             for _ in self._threads:
