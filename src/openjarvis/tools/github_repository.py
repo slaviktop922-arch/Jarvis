@@ -84,6 +84,8 @@ class GitHubRepositoryListFilesTool(BaseTool):
         try:
             repo = _authorize(params["repository"], "read", params.get("grant_id", ""))
             path = str(params.get("path", "")).strip("/")
+            if any(part in {".", ".."} for part in path.split("/")):
+                raise ValueError("Folder path must stay inside the repository.")
             suffix = "/contents" + ("/" + quote(path, safe="/") if path else "")
             query = {"ref": params["ref"]} if params.get("ref") else None
             data = _call_github("GET", _repo_path(repo, suffix), params=query)
@@ -236,9 +238,9 @@ class GitHubRepositoryCreatePullRequestTool(BaseTool):
     def execute(self, **params: Any) -> ToolResult:
         try:
             repo = _authorize(params["repository"], "write", params.get("grant_id", ""))
-            head = str(params["head"]).strip()
+            head = _safe_branch_name(str(params["head"]))
             base = str(params.get("base") or "main").strip()
-            if not head or head in {"main", "master"} or head == base:
+            if head == base:
                 raise ValueError("Pull requests must come from a feature branch into a different base branch.")
             data = _call_github("POST", _repo_path(repo, "/pulls"), json={
                 "title": str(params["title"])[:250],
@@ -277,9 +279,9 @@ class GitHubActionsDispatchTool(BaseTool):
         try:
             repo = _authorize(params["repository"], "actions", params.get("grant_id", ""))
             workflow = str(params["workflow_id"]).strip()
-            ref = str(params["ref"]).strip()
-            if not workflow or "/" in workflow or not ref or ref in {"main", "master"}:
-                raise ValueError("Specify a workflow ID and a non-default feature branch ref.")
+            ref = _safe_branch_name(str(params["ref"]))
+            if not workflow or "/" in workflow:
+                raise ValueError("Specify a valid workflow ID.")
             _call_github("POST", _repo_path(repo, "/actions/workflows/" + quote(workflow, safe="") + "/dispatches"), json={
                 "ref": ref,
                 "inputs": params.get("inputs") or {},
