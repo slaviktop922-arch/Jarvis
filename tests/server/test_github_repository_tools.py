@@ -45,7 +45,11 @@ def test_write_tool_uses_write_permission(monkeypatch):
     from openjarvis.tools import github_repository as tools
 
     calls = []
-    monkeypatch.setattr(tools, "_authorize", lambda repo, scope, grant="": calls.append((repo, scope)) or repo)
+    def authorize(repo, scope, grant=""):
+        calls.append((repo, scope))
+        return repo
+
+    monkeypatch.setattr(tools, "_authorize", authorize)
     monkeypatch.setattr(tools, "_call_github", lambda method, path, **kwargs: {
         "commit": {"sha": "commit-sha"}
     })
