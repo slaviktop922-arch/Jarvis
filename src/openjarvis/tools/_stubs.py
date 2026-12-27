@@ -54,7 +54,9 @@ class _BoundedToolRunner:
         self._ensure_started()
         future: concurrent.futures.Future[ToolResult] = concurrent.futures.Future()
         try:
-            self._queue.put_nowait((future, function, params, contextvars.copy_context()))
+            self._queue.put_nowait(
+                (future, function, params, contextvars.copy_context())
+            )
         except queue.Full:
             return None
         return future
