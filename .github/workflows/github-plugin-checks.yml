@@ -1,0 +1,44 @@
+name: GitHub Plugin Checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/openjarvis/server/github_repository_router.py"
+      - "src/openjarvis/tools/github_repository.py"
+      - "src/openjarvis/tools/_stubs.py"
+      - "tests/server/test_github_repository_router.py"
+      - "tests/server/test_github_repository_tools.py"
+      - "tests/tools/test_tool_runner_context.py"
+
+permissions:
+  contents: read
+
+jobs:
+  python-style:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Ruff
+        run: python -m pip install ruff
+      - name: Ruff lint
+        run: |
+          ruff check --output-format=github \
+            src/openjarvis/server/github_repository_router.py \
+            src/openjarvis/tools/github_repository.py \
+            src/openjarvis/tools/_stubs.py \
+            tests/server/test_github_repository_router.py \
+            tests/server/test_github_repository_tools.py \
+            tests/tools/test_tool_runner_context.py
+      - name: Show formatter changes
+        run: |
+          ruff format --diff \
+            src/openjarvis/server/github_repository_router.py \
+            src/openjarvis/tools/github_repository.py \
+            src/openjarvis/tools/_stubs.py \
+            tests/server/test_github_repository_router.py \
+            tests/server/test_github_repository_tools.py \
+            tests/tools/test_tool_runner_context.py
