@@ -1,4 +1,5 @@
 name: Fix Python style baseline
+# Re-run after manual wrapping of the remaining long strings.
 
 on:
   push:
