@@ -4,6 +4,8 @@ from __future__ import annotations
 import base64
 import json
 import re
+
+import httpx
 from typing import Any
 from urllib.parse import quote
 
@@ -16,6 +18,25 @@ def _call_github(method: str, path: str, **kwargs: Any) -> Any:
     from openjarvis.server.github_repository_router import _github, _token
 
     return _github(method, path, token=_token(), **kwargs)
+
+
+def _call_github_text(path: str) -> str:
+    from openjarvis.server.github_repository_router import _token
+
+    if not path.startswith("/repos/"):
+        raise ValueError("Unsupported GitHub API path.")
+    response = httpx.get(
+        "https://api.github.com" + path,
+        headers={
+            "Authorization": f"Bearer {_token()}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+        timeout=30.0,
+        follow_redirects=True,
+    )
+    response.raise_for_status()
+    return response.text[:50000]
 
 
 def _authorize(repository: str, scope: str, grant_id: str = "") -> str:
@@ -365,5 +386,116 @@ class GitHubRepositoryListPullRequestsTool(BaseTool):
                 for item in data if isinstance(item, dict)
             ]
             return _result(self.tool_id, prs)
+        except Exception as exc:
+            return _error(self.tool_id, exc)
+
+
+@ToolRegistry.register("github_actions_list_runs")
+class GitHubActionsListRunsTool(BaseTool):
+    tool_id = "github_actions_list_runs"
+    is_local = False
+
+    @property
+    def spec(self) -> ToolSpec:
+        return ToolSpec(
+            name=self.tool_id,
+            description="List recent GitHub Actions workflow runs for an approved repository. Requires Actions permission.",
+            parameters={"type": "object", "properties": {
+                "repository": {"type": "string"},
+                "branch": {"type": "string"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50},
+                "grant_id": {"type": "string"},
+            }, "required": ["repository"]},
+            category="github",
+            timeout_seconds=30,
+        )
+
+    def execute(self, **params: Any) -> ToolResult:
+        try:
+            repo = _authorize(params["repository"], "actions", params.get("grant_id", ""))
+            limit = max(1, min(int(params.get("limit", 10)), 50))
+            query = {"per_page": limit}
+            if params.get("branch"):
+                query["branch"] = str(params["branch"])
+            data = _call_github("GET", _repo_path(repo, "/actions/runs"), params=query)
+            runs = [
+                {"id": item.get("id"), "name": item.get("name"),
+                 "status": item.get("status"), "conclusion": item.get("conclusion"),
+                 "branch": item.get("head_branch"), "url": item.get("html_url"),
+                 "created_at": item.get("created_at")}
+                for item in data.get("workflow_runs", [])
+            ]
+            return _result(self.tool_id, runs)
+        except Exception as exc:
+            return _error(self.tool_id, exc)
+
+
+@ToolRegistry.register("github_actions_get_run_jobs")
+class GitHubActionsGetRunJobsTool(BaseTool):
+    tool_id = "github_actions_get_run_jobs"
+    is_local = False
+
+    @property
+    def spec(self) -> ToolSpec:
+        return ToolSpec(
+            name=self.tool_id,
+            description="Inspect jobs and step results for a GitHub Actions run in an approved repository. Requires Actions permission.",
+            parameters={"type": "object", "properties": {
+                "repository": {"type": "string"},
+                "run_id": {"type": "integer"},
+                "grant_id": {"type": "string"},
+            }, "required": ["repository", "run_id"]},
+            category="github",
+            timeout_seconds=30,
+        )
+
+    def execute(self, **params: Any) -> ToolResult:
+        try:
+            repo = _authorize(params["repository"], "actions", params.get("grant_id", ""))
+            run_id = int(params["run_id"])
+            if run_id <= 0:
+                raise ValueError("A valid workflow run ID is required.")
+            data = _call_github("GET", _repo_path(repo, f"/actions/runs/{run_id}/jobs"))
+            jobs = [
+                {"id": item.get("id"), "name": item.get("name"),
+                 "status": item.get("status"), "conclusion": item.get("conclusion"),
+                 "steps": [{"name": step.get("name"), "status": step.get("status"),
+                            "conclusion": step.get("conclusion")}
+                           for step in item.get("steps", [])]}
+                for item in data.get("jobs", [])
+            ]
+            return _result(self.tool_id, jobs)
+        except Exception as exc:
+            return _error(self.tool_id, exc)
+
+
+@ToolRegistry.register("github_actions_get_job_logs")
+class GitHubActionsGetJobLogsTool(BaseTool):
+    tool_id = "github_actions_get_job_logs"
+    is_local = False
+
+    @property
+    def spec(self) -> ToolSpec:
+        return ToolSpec(
+            name=self.tool_id,
+            description="Read decoded logs for a GitHub Actions job in an approved repository. Requires Actions permission.",
+            parameters={"type": "object", "properties": {
+                "repository": {"type": "string"},
+                "job_id": {"type": "integer"},
+                "grant_id": {"type": "string"},
+            }, "required": ["repository", "job_id"]},
+            category="github",
+            timeout_seconds=45,
+        )
+
+    def execute(self, **params: Any) -> ToolResult:
+        try:
+            repo = _authorize(params["repository"], "actions", params.get("grant_id", ""))
+            job_id = int(params["job_id"])
+            if job_id <= 0:
+                raise ValueError("A valid workflow job ID is required.")
+            logs = _call_github_text(_repo_path(repo, f"/actions/jobs/{job_id}/logs"))
+            return ToolResult(tool_name=self.tool_id, content=logs or "(no log output)", success=True,
+                              metadata={"provider": "github", "truncated": len(logs) >= 50000})
         except Exception as exc:
             return _error(self.tool_id, exc)
