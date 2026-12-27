@@ -1,4 +1,5 @@
 name: Fix Python style baseline
+# Final pass after splitting the last four long lines.
 # Re-run after manual wrapping of the remaining long strings.
 
 on:
