@@ -33,6 +33,17 @@
       "reason": "Tauri’s Linux notification and single-instance plugins require zbus 5, which still uses the standalone zvariant_derive crate. This is a maintenance notice. Remove the exception when both plugins support zbus 6.",
       "upstream": "https://rustsec.org/advisories/RUSTSEC-2026-0372.html",
       "expires": "2027-01-15"
+    },
+    {
+      "lockfile": "frontend/src-tauri/Cargo.lock",
+      "package": "zbus",
+      "version": "5.16.0",
+      "advisories": [
+        "RUSTSEC-2026-0724"
+      ],
+      "reason": "Tauri notification and single-instance plugins currently constrain zbus to the 5.x line; the upstream plugin migration to zbus 6 is tracked publicly. This exact-version exception covers only the local D-Bus availability advisory and must be removed when compatible plugin releases are available.",
+      "upstream": "https://github.com/tauri-apps/plugins-workspace/issues/3716",
+      "expires": "2027-03-27"
     }
   ]
 }
