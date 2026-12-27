@@ -286,6 +286,7 @@ export function ChatArea() {
 
   const [githubPermissionRequests, setGitHubPermissionRequests] = useState<GitHubPermissionRequest[]>([]);
   const [githubPermissionSaving, setGitHubPermissionSaving] = useState<string | null>(null);
+  const [githubPermissionNotice, setGitHubPermissionNotice] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -318,6 +319,13 @@ export function ChatArea() {
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.detail || 'Could not save GitHub permission');
       setGitHubPermissionRequests((current) => current.filter((item) => item.id !== requestId));
+      setGitHubPermissionNotice(
+        decision === 'deny'
+          ? 'GitHub access denied for this request.'
+          : decision === 'once'
+            ? 'One-time access approved. Ask Jarvis to continue the task.'
+            : 'Access remembered for this repository and permission type.',
+      );
     } catch (error) {
       console.error('GitHub permission decision failed:', error);
     } finally {
@@ -327,8 +335,11 @@ export function ChatArea() {
 
   return (
     <div className="flex flex-col h-full">
-      {githubPermissionRequests.length > 0 && (
+      {(githubPermissionNotice || githubPermissionRequests.length > 0) && (
         <div className="mx-4 mt-3 space-y-2 shrink-0" aria-live="polite">
+          {githubPermissionNotice && (
+            <p className="rounded-lg px-3 py-2 text-xs" style={{ background: 'var(--color-bg-secondary)', color: 'var(--color-text-secondary)', border: '1px solid var(--color-border)' }}>{githubPermissionNotice}</p>
+          )}
           {githubPermissionRequests.map((request) => (
             <section key={request.id} className="rounded-xl p-4" style={{ background: 'var(--color-bg-secondary)', border: '1px solid var(--color-border)' }}>
               <div className="flex flex-wrap items-start justify-between gap-2">
