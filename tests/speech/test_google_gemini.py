@@ -145,8 +145,9 @@ def test_gemini_tts_defaults_to_male_charon_voice(monkeypatch):
 
     assert result.voice_id == "Charon"
     assert (
-        client.calls[0]["config"]
-        .speech_config.voice_config.prebuilt_voice_config.voice_name
+        client.calls[0][
+            "config"
+        ].speech_config.voice_config.prebuilt_voice_config.voice_name
         == "Charon"
     )
 

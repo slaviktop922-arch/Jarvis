@@ -82,6 +82,7 @@ class SyncDatabase:
 _databases: dict[Path, SyncDatabase] = {}
 _database_lock = threading.Lock()
 
+
 def _get_database() -> SyncDatabase:
     db_path = get_config_dir()
     # get_config_dir() already incorporates the tenant subject for multi-user

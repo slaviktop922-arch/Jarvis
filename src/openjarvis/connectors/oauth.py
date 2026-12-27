@@ -33,6 +33,7 @@ def _connectors_dir() -> Path:
         return get_config_dir() / "connectors"
     return _CONNECTORS_DIR
 
+
 # ---------------------------------------------------------------------------
 # OAuth provider registry
 # ---------------------------------------------------------------------------
@@ -192,6 +193,7 @@ _SHARED_GOOGLE_CREDENTIALS_PATH: str = str(_CONNECTORS_DIR / "google.json")
 def _shared_google_credentials_path() -> str:
     """Resolve shared Google tokens within the active account directory."""
     return str(_connectors_dir() / "google.json")
+
 
 _GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
 _DEFAULT_REDIRECT_URI = "http://localhost:8789/callback"

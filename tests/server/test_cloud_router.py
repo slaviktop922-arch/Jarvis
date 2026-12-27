@@ -116,9 +116,7 @@ async def test_google_stream_falls_back_when_model_is_unavailable(
             response_status = status_code if len(requested) == 1 else 200
             return StreamContext(Response(response_status))
 
-    monkeypatch.setattr(
-        cloud_router.httpx, "AsyncClient", lambda **_: Client()
-    )
+    monkeypatch.setattr(cloud_router.httpx, "AsyncClient", lambda **_: Client())
 
     tokens = [
         token
@@ -167,9 +165,7 @@ async def test_google_stream_does_not_fallback_for_bad_requests(monkeypatch):
             requested.append(url)
             return StreamContext()
 
-    monkeypatch.setattr(
-        cloud_router.httpx, "AsyncClient", lambda **_: Client()
-    )
+    monkeypatch.setattr(cloud_router.httpx, "AsyncClient", lambda **_: Client())
 
     with pytest.raises(RuntimeError, match="HTTP 400"):
         _ = [

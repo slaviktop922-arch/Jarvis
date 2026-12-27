@@ -271,7 +271,9 @@ def create_google_auth_router(api_key: str) -> APIRouter:
     async def logout(request: Request) -> Response:
         response = Response(status_code=204)
         # The Android app is cross-origin: a Lax cookie header would be ignored.
-        android = request.headers.get("origin") == "https://appassets.androidplatform.net"
+        android = (
+            request.headers.get("origin") == "https://appassets.androidplatform.net"
+        )
         response.delete_cookie(
             SESSION_COOKIE,
             path="/",
