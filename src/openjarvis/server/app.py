@@ -24,6 +24,7 @@ from openjarvis.server.comparison import comparison_router
 from openjarvis.server.connectors_router import create_connectors_router
 from openjarvis.server.dashboard import dashboard_router
 from openjarvis.server.digest_routes import create_digest_router
+from openjarvis.server.github_repository_router import create_github_repository_router
 from openjarvis.server.research_router import router as research_router
 from openjarvis.server.routes import router
 from openjarvis.server.upload_router import router as upload_router
@@ -117,7 +118,9 @@ def _attach_youtube_tools_to_agent(agent) -> list[str]:
         )
         current_prompt = getattr(agent, "_system_prompt", None)
         if isinstance(current_prompt, str) and instruction not in current_prompt:
-            agent._system_prompt = (current_prompt.rstrip() + "\n\n" + instruction).strip()
+            agent._system_prompt = (
+                current_prompt.rstrip() + "\n\n" + instruction
+            ).strip()
 
         attached = sorted({name for name, _ in expected}.intersection(executor_tools))
         logger.info(
@@ -127,7 +130,9 @@ def _attach_youtube_tools_to_agent(agent) -> list[str]:
         )
         return attached
     except Exception:
-        logger.exception("Could not attach YouTube Agent tools to the live server agent")
+        logger.exception(
+            "Could not attach YouTube Agent tools to the live server agent"
+        )
         return []
 
 
@@ -410,6 +415,7 @@ def create_app(
     app.state.config = config
     try:
         from openjarvis.plugins.youtube_agent import is_enabled
+
         app.state.youtube_agent_enabled_at_startup = is_enabled()
     except Exception:
         app.state.youtube_agent_enabled_at_startup = False
@@ -697,6 +703,7 @@ def create_app(
     app.include_router(dashboard_router)
     app.include_router(comparison_router)
     app.include_router(create_connectors_router())
+    app.include_router(create_github_repository_router())
     app.include_router(create_digest_router())
     app.include_router(upload_router)
     app.include_router(research_router)

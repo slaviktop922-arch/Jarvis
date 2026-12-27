@@ -496,18 +496,25 @@ def serve(
             # YouTube plugin is enabled, transparently use the tool-calling
             # orchestrator unless the selected agent already supports tools.
             try:
-                from openjarvis.plugins.youtube_agent import is_enabled as youtube_enabled
+                from openjarvis.plugins.youtube_agent import (
+                    is_enabled as youtube_enabled,
+                )
 
                 if youtube_enabled() and AgentRegistry.contains(agent_key):
                     selected_cls = AgentRegistry.get(agent_key)
-                    if not getattr(selected_cls, "accepts_tools", False) and AgentRegistry.contains("orchestrator"):
+                    if not getattr(
+                        selected_cls, "accepts_tools", False
+                    ) and AgentRegistry.contains("orchestrator"):
                         logger.info(
-                            "YouTube Agent requires tool calling; switching server agent %s to orchestrator",
+                            "YouTube Agent requires tool calling; "
+                            "switching server agent %s to orchestrator",
                             agent_key,
                         )
                         agent_key = "orchestrator"
             except Exception:
-                logger.warning("Could not determine YouTube Agent startup state", exc_info=True)
+                logger.warning(
+                    "Could not determine YouTube Agent startup state", exc_info=True
+                )
 
             if AgentRegistry.contains(agent_key):
                 agent_cls = AgentRegistry.get(agent_key)
@@ -531,20 +538,34 @@ def serve(
                     if tools:
                         agent_kwargs["tools"] = tools
                     try:
-                        from openjarvis.plugins.youtube_agent import is_enabled as youtube_enabled
+                        from openjarvis.plugins.youtube_agent import (
+                            is_enabled as youtube_enabled,
+                        )
 
-                        if youtube_enabled() and "youtube_search" in {t.spec.name for t in tools}:
+                        if youtube_enabled() and "youtube_search" in {
+                            t.spec.name for t in tools
+                        }:
                             youtube_instruction = (
-                                "\n\nYouTube Agent instructions: When the user asks to find/search YouTube videos, "
-                                "you MUST call youtube_search with the user's topic and return the actual results, "
-                                "including video titles, channel names, and clickable URLs. Do not replace a search "
-                                "with suggestions for search phrases. For a supplied YouTube URL, use "
-                                "youtube_video_info; when asked to open/share a video, use youtube_open_video."
+                                "\n\nYouTube Agent instructions: "
+                                "When the user asks to find/search YouTube videos, "
+                                "you MUST call youtube_search with "
+                                "the user's topic and return the actual results, "
+                                "including video titles, channel names, and clickable "
+                                "URLs. Do not replace a search with suggestions "
+                                "for search phrases. For a supplied YouTube URL, "
+                                "use youtube_video_info; when asked to open/share "
+                                "a video, use youtube_open_video."
                             )
-                            existing_prompt = str(agent_kwargs.get("system_prompt", "") or "")
-                            agent_kwargs["system_prompt"] = existing_prompt + youtube_instruction
+                            existing_prompt = str(
+                                agent_kwargs.get("system_prompt", "") or ""
+                            )
+                            agent_kwargs["system_prompt"] = (
+                                existing_prompt + youtube_instruction
+                            )
                     except Exception:
-                        logger.warning("Could not add YouTube tool-use instructions", exc_info=True)
+                        logger.warning(
+                            "Could not add YouTube tool-use instructions", exc_info=True
+                        )
                     # Reuse these for the scheduler's ToolExecutor (#263).
                     resolved_tools = tools
 

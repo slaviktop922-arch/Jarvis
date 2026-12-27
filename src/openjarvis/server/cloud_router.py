@@ -16,10 +16,10 @@ from typing import Any, Sequence
 
 import httpx
 
-from openjarvis.engine._overload import RETRY_DELAYS, is_overloaded
 from openjarvis.core.ollama_host import ollama_host_from_env
 from openjarvis.core.paths import get_config_dir, get_tenant_subject
 from openjarvis.core.types import Message
+from openjarvis.engine._overload import RETRY_DELAYS, is_overloaded
 
 # ---------------------------------------------------------------------------
 # Key / provider detection

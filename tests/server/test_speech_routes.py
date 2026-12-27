@@ -293,7 +293,6 @@ def test_synthesize_surfaces_backend_failure(mock_tts_backend):
     assert response.json()["detail"] == "Speech synthesis provider failed"
 
 
-
 def test_synthesize_falls_back_when_provider_quota_is_exhausted(mock_tts_backend):
     from openjarvis.speech.tts import TTSResult
 
@@ -303,8 +302,11 @@ def test_synthesize_falls_back_when_provider_quota_is_exhausted(mock_tts_backend
     fallback = MagicMock()
     fallback.backend_id = "fallback_tts"
     fallback.synthesize.return_value = TTSResult(
-        audio=b"RIFFfallback", format="wav", duration_seconds=1.0,
-        voice_id="fallback-voice", sample_rate=24000,
+        audio=b"RIFFfallback",
+        format="wav",
+        duration_seconds=1.0,
+        voice_id="fallback-voice",
+        sample_rate=24000,
     )
     mock_tts_backend.synthesize.side_effect = QuotaError("RESOURCE_EXHAUSTED")
     client = _tts_app(mock_tts_backend)
@@ -328,13 +330,12 @@ def test_synthesize_returns_clear_quota_error_without_fallback(mock_tts_backend)
     mock_tts_backend.synthesize.side_effect = QuotaError("RESOURCE_EXHAUSTED")
     client = _tts_app(mock_tts_backend)
 
-    with patch(
-        "openjarvis.speech._tts_discovery.get_tts_backend", return_value=None
-    ):
+    with patch("openjarvis.speech._tts_discovery.get_tts_backend", return_value=None):
         response = client.post("/v1/speech/synthesize", json={"text": "Hello"})
 
     assert response.status_code == 429
     assert "no fallback TTS provider" in response.json()["detail"]
+
 
 def test_synthesize_offloads_backend_work(mock_tts_backend):
     from openjarvis.speech.tts import TTSResult

@@ -16,7 +16,6 @@ from typing import Any, Dict, List, Tuple
 
 import httpx
 
-from openjarvis.engine._overload import call_with_retry, stream_with_retry
 from openjarvis.core.registry import EngineRegistry
 from openjarvis.core.types import Message
 from openjarvis.engine._base import (
@@ -24,6 +23,7 @@ from openjarvis.engine._base import (
     InferenceEngine,
     messages_to_dicts,
 )
+from openjarvis.engine._overload import call_with_retry, stream_with_retry
 from openjarvis.engine._stubs import StreamChunk
 
 logger = logging.getLogger(__name__)
@@ -963,9 +963,7 @@ class CloudEngine(InferenceEngine):
                     {"role": "model", "parts": _google_parts_for_message(m)}
                 )
             else:
-                contents.append(
-                    {"role": "user", "parts": _google_parts_for_message(m)}
-                )
+                contents.append({"role": "user", "parts": _google_parts_for_message(m)})
 
         from google.genai import types as genai_types
 
@@ -1502,9 +1500,7 @@ class CloudEngine(InferenceEngine):
                     {"role": "model", "parts": _google_parts_for_message(m)}
                 )
             else:
-                contents.append(
-                    {"role": "user", "parts": _google_parts_for_message(m)}
-                )
+                contents.append({"role": "user", "parts": _google_parts_for_message(m)})
 
         from google.genai import types as genai_types
 

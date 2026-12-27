@@ -51,9 +51,7 @@ def test_empty_kokoro_voice_uses_male_default():
     assert speed == 1.0
 
 
-@pytest.mark.parametrize(
-    "other", ["google_tts", "openai_tts", "cartesia", "unknown"]
-)
+@pytest.mark.parametrize("other", ["google_tts", "openai_tts", "cartesia", "unknown"])
 def test_kokoro_voice_never_leaks_to_other_backends(other):
     voice_id, _ = _session().voice_for_backend(_Backend(other))
     assert voice_id != "bm_george"

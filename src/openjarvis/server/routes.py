@@ -18,9 +18,9 @@ from typing import Any
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
 
-from openjarvis.engine._overload import OVERLOADED_MESSAGE, is_overloaded
 from openjarvis.core.paths import get_config_dir
 from openjarvis.core.types import Message, Role, ToolCall
+from openjarvis.engine._overload import OVERLOADED_MESSAGE, is_overloaded
 from openjarvis.server.model_capabilities import is_embed_only_model
 from openjarvis.server.models import (
     ChatCompletionChunk,
@@ -228,9 +228,32 @@ def _to_messages(chat_messages) -> list[Message]:
 _MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 _MAX_EXTRACTED_CHARS = 80_000
 _TEXT_FILE_SUFFIXES = {
-    ".c", ".cfg", ".css", ".csv", ".go", ".h", ".html", ".ini", ".java",
-    ".js", ".json", ".jsx", ".log", ".md", ".py", ".rb", ".rs", ".sh",
-    ".sql", ".toml", ".ts", ".tsx", ".txt", ".xml", ".yaml", ".yml",
+    ".c",
+    ".cfg",
+    ".css",
+    ".csv",
+    ".go",
+    ".h",
+    ".html",
+    ".ini",
+    ".java",
+    ".js",
+    ".json",
+    ".jsx",
+    ".log",
+    ".md",
+    ".py",
+    ".rb",
+    ".rs",
+    ".sh",
+    ".sql",
+    ".toml",
+    ".ts",
+    ".tsx",
+    ".txt",
+    ".xml",
+    ".yaml",
+    ".yml",
 }
 
 
@@ -569,9 +592,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                             or None,
                             tool_call_id=getattr(msg, "tool_call_id", None),
                             images=msg.images,
-                            image_mime_types=msg.metadata.get(
-                                "image_mime_types", []
-                            ),
+                            image_mime_types=msg.metadata.get("image_mime_types", []),
                         )
                     )
                 request_body.messages = new_msgs
@@ -1196,10 +1217,10 @@ async def _handle_agent_stream(
                     StreamChoice(
                         delta=DeltaMessage(
                             content=(
-                            OVERLOADED_MESSAGE
-                            if is_overloaded(exc)
-                            else f"Sorry, an error occurred: {exc}"
-                        ),
+                                OVERLOADED_MESSAGE
+                                if is_overloaded(exc)
+                                else f"Sorry, an error occurred: {exc}"
+                            ),
                         ),
                         finish_reason="stop",
                     )

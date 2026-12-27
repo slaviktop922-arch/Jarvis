@@ -1662,9 +1662,7 @@ class TestChatAttachments:
             == "gemini-2.5-flash-image"
         )
 
-    def test_image_generation_falls_back_to_openai_on_gemini_quota(
-        self, monkeypatch
-    ):
+    def test_image_generation_falls_back_to_openai_on_gemini_quota(self, monkeypatch):
         from types import SimpleNamespace
 
         from openjarvis.server import routes
@@ -1698,6 +1696,7 @@ class TestChatAttachments:
         from openjarvis.server import routes
 
         monkeypatch.delenv("OPENROUTER_IMAGE_MODEL", raising=False)
+
         class QuotaExceeded(Exception):
             code = 429
 

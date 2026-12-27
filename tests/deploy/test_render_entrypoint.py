@@ -18,9 +18,7 @@ def _run_entrypoint(
     fake_bin.mkdir()
     fake_jarvis = fake_bin / "jarvis"
     fake_jarvis.write_text(
-        "#!/usr/bin/env python3\n"
-        "import json, sys\n"
-        "print(json.dumps(sys.argv[1:]))\n",
+        "#!/usr/bin/env python3\nimport json, sys\nprint(json.dumps(sys.argv[1:]))\n",
         encoding="utf-8",
     )
     fake_jarvis.chmod(0o755)

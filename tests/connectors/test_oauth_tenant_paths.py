@@ -12,10 +12,7 @@ def test_connector_oauth_paths_are_tenant_scoped(tmp_path, monkeypatch):
     monkeypatch.delenv("XDG_DATA_HOME", raising=False)
 
     expected = (
-        base
-        / "users"
-        / hashlib.sha256(b"google-sub-1").hexdigest()
-        / "connectors"
+        base / "users" / hashlib.sha256(b"google-sub-1").hexdigest() / "connectors"
     )
     with tenant_context("google-sub-1"):
         assert oauth._connectors_dir() == expected

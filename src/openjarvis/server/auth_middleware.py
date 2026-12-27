@@ -75,11 +75,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 {"detail": "Google sign-in required"},
                 status_code=401,
             )
-        if (
-            self._api_key
-            and not google_auth
-            and self._requires_auth(request.url.path)
-        ):
+        if self._api_key and not google_auth and self._requires_auth(request.url.path):
             if not api_key_valid and session is None:
                 detail = "Invalid API key" if auth else "Missing Authorization header"
                 return JSONResponse(

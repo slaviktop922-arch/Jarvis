@@ -299,16 +299,35 @@ describe('shared voice output', () => {
 
       constructor(readonly text: string) {}
     }
+    // Browser speech is enabled only after server audio has been created, so
+    // this test exercises the media-error fallback rather than the preferred
+    // browser-first path.
     vi.stubGlobal('window', {
       location: { hostname: 'jarvis.example' },
-      speechSynthesis,
-      SpeechSynthesisUtterance: FakeUtterance,
+    });
+    // Re-stub Audio after replacing window: Vitest's jsdom global aliases
+    // window.Audio, so the fake media element must be restored explicitly.
+    vi.stubGlobal('Audio', FakeAudio as unknown as typeof Audio);
+    vi.stubGlobal('URL', {
+      createObjectURL: () => {
+        const url = `blob:fake/${++urlCounter}`;
+        created.push(url);
+        return url;
+      },
+      revokeObjectURL: (url: string) => {
+        revoked.push(url);
+      },
     });
     vi.stubGlobal('navigator', { language: 'ru-RU' });
-    vi.stubGlobal('SpeechSynthesisUtterance', FakeUtterance);
     synth.mockResolvedValue(new Blob(['invalid audio']));
 
     await useTtsStore.getState().speak('m1', 'Привет, Джарвис');
+    expect(FakeAudio.instances).toHaveLength(1);
+
+    const browserWindow = window as unknown as Record<string, unknown>;
+    browserWindow.speechSynthesis = speechSynthesis;
+    browserWindow.SpeechSynthesisUtterance = FakeUtterance;
+    vi.stubGlobal('SpeechSynthesisUtterance', FakeUtterance);
     FakeAudio.instances[0].onerror?.();
 
     expect(speechSynthesis.speak).toHaveBeenCalledOnce();
