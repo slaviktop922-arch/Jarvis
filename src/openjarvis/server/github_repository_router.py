@@ -26,6 +26,8 @@ _CONFIG_PATH = DEFAULT_CONFIG_DIR / "plugins" / "github_repository.json"
 _API = "https://api.github.com"
 _lock = threading.RLock()
 _once_grants: dict[str, dict[str, Any]] = {}
+_pending_requests: dict[str, dict[str, Any]] = {}
+_temporary_denials: dict[tuple[str, str], float] = {}
 
 
 class RepositorySelection(BaseModel):
@@ -40,6 +42,10 @@ class PermissionUpdate(BaseModel):
 class AuthorizationRequest(BaseModel):
     repository: str
     scope: str = "read"
+    decision: str
+
+
+class PermissionDecision(BaseModel):
     decision: str
 
 
@@ -119,21 +125,35 @@ def authorize_repository_action(repository: str, scope: str, grant_id: str = "")
         raise PermissionError(f"GitHub {scope} access is denied for {repo}.")
     if decision == "always":
         return repo
-    if not grant_id:
-        raise PermissionError(
-            f"GitHub permission required: ask the user to allow {scope} access to {repo} "
-            "once or always before retrying."
-        )
     with _lock:
-        grant = _once_grants.pop(grant_id, None)
-    if (
-        grant is None
-        or grant.get("repository") != repo
-        or grant.get("scope") != scope
-        or grant.get("expires_at", 0) <= time.time()
-    ):
-        raise PermissionError("One-time GitHub permission is invalid, expired, or already used.")
-    return repo
+        if _temporary_denials.get((repo, scope), 0) > time.time():
+            raise PermissionError(f"The user denied this GitHub {scope} request for {repo}.")
+        if grant_id:
+            grant = _once_grants.pop(grant_id, None)
+        else:
+            grant_key = next((key for key, value in _once_grants.items()
+                if value.get("repository") == repo and value.get("scope") == scope
+                and value.get("expires_at", 0) > time.time()), None)
+            grant = _once_grants.pop(grant_key, None) if grant_key else None
+    if grant is not None:
+        if (grant.get("repository") != repo or grant.get("scope") != scope
+                or grant.get("expires_at", 0) <= time.time()):
+            raise PermissionError("One-time GitHub permission is invalid, expired, or already used.")
+        return repo
+    with _lock:
+        request_id = next((key for key, value in _pending_requests.items()
+            if value.get("repository") == repo and value.get("scope") == scope
+            and value.get("expires_at", 0) > time.time()), None)
+        if request_id is None:
+            request_id = secrets.token_urlsafe(12)
+            _pending_requests[request_id] = {
+                "repository": repo, "scope": scope,
+                "created_at": time.time(), "expires_at": time.time() + 300,
+            }
+    raise PermissionError(
+        f"GitHub approval required for {scope} access to {repo}. "
+        f"An approval card is waiting in chat (request {request_id})."
+    )
 
 def create_github_repository_router() -> APIRouter:
     router = APIRouter(prefix="/v1/plugins/github", tags=["plugins", "github"])
@@ -218,6 +238,45 @@ def create_github_repository_router() -> APIRouter:
             config["permissions"][key] = request.decision
         _save(config)
         return {"repository": repo, "scope": request.scope, "decision": request.decision}
+
+    @router.get("/requests/pending")
+    def pending_permission_requests() -> dict[str, Any]:
+        now = time.time()
+        with _lock:
+            for request_id, item in list(_pending_requests.items()):
+                if item.get("expires_at", 0) <= now:
+                    _pending_requests.pop(request_id, None)
+            requests = [
+                {"id": request_id, "repository": item["repository"], "scope": item["scope"]}
+                for request_id, item in _pending_requests.items()
+            ]
+        return {"requests": requests}
+
+    @router.post("/requests/{request_id}/decision")
+    def decide_permission_request(request_id: str, request: PermissionDecision) -> dict[str, Any]:
+        if request.decision not in {"once", "always", "deny"}:
+            raise HTTPException(status_code=400, detail="Decision must be once, always, or deny.")
+        with _lock:
+            pending = _pending_requests.pop(request_id, None)
+        if pending is None or pending.get("expires_at", 0) <= time.time():
+            raise HTTPException(status_code=404, detail="Permission request expired or no longer exists.")
+        repo = pending["repository"]
+        scope = pending["scope"]
+        if request.decision == "always":
+            config = _config()
+            config["permissions"][f"{repo}:{scope}"] = "always"
+            _save(config)
+            return {"decision": "always", "repository": repo, "scope": scope}
+        if request.decision == "once":
+            grant_id = secrets.token_urlsafe(24)
+            with _lock:
+                _once_grants[grant_id] = {
+                    "repository": repo, "scope": scope, "expires_at": time.time() + 300
+                }
+            return {"decision": "once", "repository": repo, "scope": scope}
+        with _lock:
+            _temporary_denials[(repo, scope)] = time.time() + 300
+        return {"decision": "deny", "repository": repo, "scope": scope}
 
     @router.post("/authorize")
     def authorize(request: AuthorizationRequest) -> dict[str, Any]:
