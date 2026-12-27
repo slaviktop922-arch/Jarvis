@@ -8,6 +8,10 @@ import { shouldAutoplayFinishedReply, useTtsStore } from '../../lib/tts';
 import { advanceTypewriter, stripThinkTags } from '../../lib/message-text';
 import { Sparkles, Database, MessageSquare, X } from 'lucide-react';
 import { listConnectors } from '../../lib/connectors-api';
+import { apiFetch } from '../../lib/api';
+
+
+type GitHubPermissionRequest = { id: string; repository: string; scope: 'read' | 'write' | 'actions' };
 
 function getGreeting(): string {
   const hour = new Date().getHours();
@@ -280,8 +284,72 @@ export function ChatArea() {
   const isEmpty =
     messages.length === 0 && !isCurrentChatStreaming;
 
+  const [githubPermissionRequests, setGitHubPermissionRequests] = useState<GitHubPermissionRequest[]>([]);
+  const [githubPermissionSaving, setGitHubPermissionSaving] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const refreshPermissionRequests = async () => {
+      try {
+        const response = await apiFetch('/v1/plugins/github/requests/pending');
+        if (!response.ok) return;
+        const data = await response.json();
+        if (active) setGitHubPermissionRequests(data.requests || []);
+      } catch {
+        // GitHub plugin is optional; keep chat usable if it is unavailable.
+      }
+    };
+    void refreshPermissionRequests();
+    const timer = window.setInterval(() => void refreshPermissionRequests(), 1800);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const decideGitHubPermission = async (requestId: string, decision: 'deny' | 'once' | 'always') => {
+    setGitHubPermissionSaving(requestId);
+    try {
+      const response = await apiFetch(`/v1/plugins/github/requests/${encodeURIComponent(requestId)}/decision`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.detail || 'Could not save GitHub permission');
+      setGitHubPermissionRequests((current) => current.filter((item) => item.id !== requestId));
+    } catch (error) {
+      console.error('GitHub permission decision failed:', error);
+    } finally {
+      setGitHubPermissionSaving(null);
+    }
+  };
+
   return (
     <div className="flex flex-col h-full">
+      {githubPermissionRequests.length > 0 && (
+        <div className="mx-4 mt-3 space-y-2 shrink-0" aria-live="polite">
+          {githubPermissionRequests.map((request) => (
+            <section key={request.id} className="rounded-xl p-4" style={{ background: 'var(--color-bg-secondary)', border: '1px solid var(--color-border)' }}>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>GitHub access request</h3>
+                  <p className="mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                    Jarvis requests <strong>{request.scope}</strong> access to <strong>{request.repository}</strong>.
+                  </p>
+                  <p className="mt-1 text-xs" style={{ color: 'var(--color-text-tertiary)' }}>This permission applies only to this repository and access type.</p>
+                </div>
+                {githubPermissionSaving === request.id && <span className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>Saving…</span>}
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button disabled={githubPermissionSaving !== null} onClick={() => void decideGitHubPermission(request.id, 'deny')} className="rounded-lg px-3 py-2 text-xs font-medium disabled:opacity-50" style={{ background: 'var(--color-bg-tertiary)', color: 'var(--color-text-secondary)' }}>Deny</button>
+                <button disabled={githubPermissionSaving !== null} onClick={() => void decideGitHubPermission(request.id, 'once')} className="rounded-lg px-3 py-2 text-xs font-medium disabled:opacity-50" style={{ background: 'var(--color-bg-tertiary)', color: 'var(--color-text)' }}>Use once</button>
+                <button disabled={githubPermissionSaving !== null} onClick={() => void decideGitHubPermission(request.id, 'always')} className="rounded-lg px-3 py-2 text-xs font-medium disabled:opacity-50" style={{ background: 'var(--color-accent)', color: 'white' }}>Always allow</button>
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
       {/* Data sources banner */}
       {hasConnectedSources === false && !bannerDismissed && (
         <div
