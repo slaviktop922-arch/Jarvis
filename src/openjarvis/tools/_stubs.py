@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import atexit
 import concurrent.futures
+import contextvars
 import json
 import logging
 import queue
@@ -53,7 +54,7 @@ class _BoundedToolRunner:
         self._ensure_started()
         future: concurrent.futures.Future[ToolResult] = concurrent.futures.Future()
         try:
-            self._queue.put_nowait((future, function, params))
+            self._queue.put_nowait((future, function, params, contextvars.copy_context()))
         except queue.Full:
             return None
         return future
@@ -79,11 +80,11 @@ class _BoundedToolRunner:
             try:
                 if item is _STOP_WORKER:
                     return
-                future, function, params = item
+                future, function, params, context = item
                 if not future.set_running_or_notify_cancel():
                     continue
                 try:
-                    future.set_result(function(**params))
+                    future.set_result(context.run(function, **params))
                 except BaseException as exc:  # propagate tool failures to caller
                     future.set_exception(exc)
             finally:
