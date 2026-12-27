@@ -60,7 +60,10 @@ def _token() -> str:
     except (OSError, json.JSONDecodeError, AttributeError):
         value = ""
     if not isinstance(value, str) or not value.strip():
-        raise HTTPException(status_code=400, detail="Connect GitHub in Data Sources first.")
+        raise HTTPException(
+            status_code=400,
+            detail="Connect GitHub in Data Sources first.",
+        )
     return value.strip()
 
 
@@ -79,10 +82,14 @@ def _config() -> dict[str, Any]:
     if not isinstance(permissions, dict):
         permissions = {}
     return {
-        "repositories": sorted({item for item in repositories if isinstance(item, str)}),
+        "repositories": sorted(
+            {item for item in repositories if isinstance(item, str)}
+        ),
         "permissions": {
             key: value for key, value in permissions.items()
-            if isinstance(key, str) and isinstance(value, str) and value in {"always", "deny"}
+            if isinstance(key, str)
+            and isinstance(value, str)
+            and value in {"always", "deny"}
         },
     }
 
@@ -96,7 +103,10 @@ def _save(data: dict[str, Any]) -> None:
 def _normalize_repo(value: str) -> str:
     parts = value.strip().split("/")
     if len(parts) != 2 or not all(parts) or any(part in {".", ".."} for part in parts):
-        raise HTTPException(status_code=400, detail="Repository must be in owner/name format.")
+        raise HTTPException(
+            status_code=400,
+            detail="Repository must be in owner/name format.",
+        )
     return "/".join(part.lower() for part in parts)
 
 
@@ -119,7 +129,10 @@ def _github(method: str, path: str, *, token: str, **kwargs: Any) -> Any:
         return response.json() if response.content else {}
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
-        raise HTTPException(status_code=502, detail=f"GitHub API returned {status}.") from exc
+        raise HTTPException(
+            status_code=502,
+            detail=f"GitHub API returned {status}.",
+        ) from exc
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=502, detail="Could not reach GitHub.") from exc
 
@@ -128,7 +141,10 @@ def _require_repo(repository: str) -> tuple[str, dict[str, Any]]:
     repo = _normalize_repo(repository)
     config = _config()
     if repo not in config["repositories"]:
-        raise HTTPException(status_code=403, detail="This repository is not approved in the GitHub plugin.")
+        raise HTTPException(
+            status_code=403,
+            detail="This repository is not approved in the GitHub plugin.",
+        )
     return repo, config
 
 
@@ -158,7 +174,9 @@ def authorize_repository_action(repository: str, scope: str, grant_id: str = "")
                 _pending_requests.pop(key, None)
 
         if _temporary_denials.get((tenant, repo, scope), 0) > now:
-            raise PermissionError(f"The user denied this GitHub {scope} request for {repo}.")
+            raise PermissionError(
+                f"The user denied this GitHub {scope} request for {repo}."
+            )
 
         if grant_id:
             candidate = _once_grants.get(grant_id)
@@ -187,7 +205,9 @@ def authorize_repository_action(repository: str, scope: str, grant_id: str = "")
                 or grant.get("tenant") != tenant
                 or grant.get("expires_at", 0) <= now
             ):
-                raise PermissionError("One-time GitHub permission is invalid, expired, or already used.")
+                raise PermissionError(
+                    "One-time GitHub permission is invalid, expired, or already used."
+                )
             return repo
 
         request_id = next(
@@ -237,7 +257,12 @@ def create_github_repository_router() -> APIRouter:
     @router.get("/available-repositories")
     def available_repositories() -> dict[str, Any]:
         token = _token()
-        data = _github("GET", "/user/repos", token=token, params={"per_page": 100, "sort": "updated"})
+        data = _github(
+            "GET",
+            "/user/repos",
+            token=token,
+            params={"per_page": 100, "sort": "updated"},
+        )
         return {
             "repositories": [
                 {
@@ -256,10 +281,17 @@ def create_github_repository_router() -> APIRouter:
         token = _token()
         requested = sorted({_normalize_repo(item) for item in request.repositories})
         available = _github("GET", "/user/repos", token=token, params={"per_page": 100})
-        accessible = {str(item.get("full_name", "")).lower() for item in available if isinstance(item, dict)}
+        accessible = {
+            str(item.get("full_name", "")).lower()
+            for item in available
+            if isinstance(item, dict)
+        }
         missing = [repo for repo in requested if repo not in accessible]
         if missing:
-            raise HTTPException(status_code=403, detail=f"GitHub account cannot access: {', '.join(missing)}")
+            raise HTTPException(
+                status_code=403,
+                detail=f"GitHub account cannot access: {', '.join(missing)}",
+            )
         config = _config()
         removed = set(config["repositories"]) - set(requested)
         config["repositories"] = requested
@@ -284,7 +316,9 @@ def create_github_repository_router() -> APIRouter:
     @router.delete("/repositories/{owner}/{name}")
     def remove_repository(owner: str, name: str) -> dict[str, Any]:
         repo, config = _require_repo(f"{owner}/{name}")
-        config["repositories"] = [item for item in config["repositories"] if item != repo]
+        config["repositories"] = [
+            item for item in config["repositories"] if item != repo
+        ]
         config["permissions"] = {
             key: value for key, value in config["permissions"].items()
             if key.split(":", 1)[0] != repo
@@ -304,19 +338,31 @@ def create_github_repository_router() -> APIRouter:
         return {"removed": repo}
 
     @router.put("/permissions/{owner}/{name}")
-    def set_permission(owner: str, name: str, request: PermissionUpdate) -> dict[str, Any]:
+    def set_permission(
+        owner: str, name: str, request: PermissionUpdate
+    ) -> dict[str, Any]:
         repo, config = _require_repo(f"{owner}/{name}")
         if request.decision not in {"ask", "always", "deny"}:
-            raise HTTPException(status_code=400, detail="Decision must be ask, always, or deny.")
+            raise HTTPException(
+                status_code=400,
+                detail="Decision must be ask, always, or deny.",
+            )
         if request.scope not in {"read", "write", "actions"}:
-            raise HTTPException(status_code=400, detail="Scope must be read, write, or actions.")
+            raise HTTPException(
+                status_code=400,
+                detail="Scope must be read, write, or actions.",
+            )
         key = f"{repo}:{request.scope}"
         if request.decision == "ask":
             config["permissions"].pop(key, None)
         else:
             config["permissions"][key] = request.decision
         _save(config)
-        return {"repository": repo, "scope": request.scope, "decision": request.decision}
+        return {
+            "repository": repo,
+            "scope": request.scope,
+            "decision": request.decision,
+        }
 
     @router.get("/requests/pending")
     def pending_permission_requests() -> dict[str, Any]:
@@ -327,16 +373,25 @@ def create_github_repository_router() -> APIRouter:
                 if item.get("expires_at", 0) <= now:
                     _pending_requests.pop(request_id, None)
             requests = [
-                {"id": request_id, "repository": item["repository"], "scope": item["scope"]}
+                {
+                    "id": request_id,
+                    "repository": item["repository"],
+                    "scope": item["scope"],
+                }
                 for request_id, item in _pending_requests.items()
                 if item.get("tenant") == tenant
             ]
         return {"requests": requests}
 
     @router.post("/requests/{request_id}/decision")
-    def decide_permission_request(request_id: str, request: PermissionDecision) -> dict[str, Any]:
+    def decide_permission_request(
+        request_id: str, request: PermissionDecision
+    ) -> dict[str, Any]:
         if request.decision not in {"once", "always", "deny"}:
-            raise HTTPException(status_code=400, detail="Decision must be once, always, or deny.")
+            raise HTTPException(
+                status_code=400,
+                detail="Decision must be once, always, or deny.",
+            )
         tenant = _tenant_id()
         with _lock:
             candidate = _pending_requests.get(request_id)
@@ -346,12 +401,18 @@ def create_github_repository_router() -> APIRouter:
                 else None
             )
         if pending is None or pending.get("expires_at", 0) <= time.time():
-            raise HTTPException(status_code=404, detail="Permission request expired or no longer exists.")
+            raise HTTPException(
+                status_code=404,
+                detail="Permission request expired or no longer exists.",
+            )
         repo = pending["repository"]
         scope = pending["scope"]
         config = _config()
         if repo not in config["repositories"]:
-            raise HTTPException(status_code=403, detail="Repository access was revoked before approval.")
+            raise HTTPException(
+                status_code=403,
+                detail="Repository access was revoked before approval.",
+            )
         if request.decision == "always":
             config["permissions"][f"{repo}:{scope}"] = "always"
             _save(config)
@@ -380,11 +441,24 @@ def create_github_repository_router() -> APIRouter:
         key = f"{repo}:{request.scope}"
         saved = config["permissions"].get(key)
         if request.decision == "deny":
-            return {"authorized": False, "remembered": False, "repository": repo, "scope": request.scope}
+            return {
+                "authorized": False,
+                "remembered": False,
+                "repository": repo,
+                "scope": request.scope,
+            }
         if saved == "deny":
-            raise HTTPException(status_code=403, detail="Permission was previously denied for this repository and scope.")
+            raise HTTPException(
+                status_code=403,
+                detail="Permission was previously denied for this repository and scope.",
+            )
         if saved == "always":
-            return {"authorized": True, "remembered": True, "repository": repo, "scope": request.scope}
+            return {
+                "authorized": True,
+                "remembered": True,
+                "repository": repo,
+                "scope": request.scope,
+            }
         if request.decision == "always":
             config["permissions"][key] = "always"
             _save(config)
@@ -397,7 +471,13 @@ def create_github_repository_router() -> APIRouter:
                 "scope": request.scope,
                 "expires_at": time.time() + 300,
             }
-        return {"authorized": True, "remembered": False, "grant_id": grant_id, "repository": repo, "scope": request.scope}
+        return {
+            "authorized": True,
+            "remembered": False,
+            "grant_id": grant_id,
+            "repository": repo,
+            "scope": request.scope,
+        }
 
     @router.post("/authorize/consume/{grant_id}")
     def consume_grant(grant_id: str) -> dict[str, Any]:
@@ -410,7 +490,10 @@ def create_github_repository_router() -> APIRouter:
                 else None
             )
         if grant is None or grant.get("expires_at", 0) <= time.time():
-            raise HTTPException(status_code=403, detail="One-time permission is invalid, expired, or already used.")
+            raise HTTPException(
+                status_code=403,
+                detail="One-time permission is invalid, expired, or already used.",
+            )
         grant.pop("expires_at", None)
         return {"authorized": True, **grant}
 
