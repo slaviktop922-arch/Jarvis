@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { Search, Cpu, X, Download, Loader2, Trash2, Check, Cloud, Key, Eye, EyeOff } from 'lucide-react';
 import { useAppStore } from '../lib/store';
+import { searchOfflineModels, fetchOfflineModelFiles, type OfflineModelSummary, type OfflineModelFile } from '../lib/offline-model-catalog';
 import {
   pullModel,
   deleteModel,
@@ -77,7 +78,7 @@ const CLOUD_PROVIDERS: CloudProvider[] = [
   },
 ];
 
-type Tab = 'installed' | 'catalogue' | 'cloud';
+type Tab = 'installed' | 'catalogue' | 'offline' | 'cloud';
 
 export function CommandPalette() {
   const [query, setQuery] = useState('');
@@ -93,6 +94,11 @@ export function CommandPalette() {
   const [cloudKeyStatus, setCloudKeyStatus] = useState<Record<string, boolean>>({});
   const [cloudKeyError, setCloudKeyError] = useState<string | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [offlineModels, setOfflineModels] = useState<OfflineModelSummary[]>([]);
+  const [offlineLoading, setOfflineLoading] = useState(false);
+  const [offlineError, setOfflineError] = useState<string | null>(null);
+  const [offlineFiles, setOfflineFiles] = useState<Record<string, OfflineModelFile[]>>({});
+  const [expandedOffline, setExpandedOffline] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const models = useAppStore((s) => s.models);
@@ -141,6 +147,23 @@ export function CommandPalette() {
   useEffect(() => {
     setSelectedIdx(0);
   }, [query, tab]);
+
+  useEffect(() => {
+    if (tab !== 'offline') return;
+    let cancelled = false;
+    setOfflineLoading(true);
+    setOfflineError(null);
+    const timer = window.setTimeout(() => {
+      void searchOfflineModels(query).then((results) => {
+        if (!cancelled) setOfflineModels(results);
+      }).catch((error: unknown) => {
+        if (!cancelled) setOfflineError(error instanceof Error ? error.message : 'Could not load the model catalogue');
+      }).finally(() => {
+        if (!cancelled) setOfflineLoading(false);
+      });
+    }, 250);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [tab, query]);
 
   useEffect(() => {
     if (pullSuccess) {
@@ -269,9 +292,10 @@ export function CommandPalette() {
   const TAB_LABELS: Record<Tab, string> = {
     installed: `Installed Models (${models.length})`,
     catalogue: 'Download',
+    offline: 'Other models · GGUF',
     cloud: 'Cloud Models',
   };
-  const visibleTabs = (['installed', 'catalogue', 'cloud'] as Tab[])
+  const visibleTabs = (['installed', 'catalogue', 'offline', 'cloud'] as Tab[])
     .filter((t) => t !== 'catalogue' || canPullModels);
 
   return (
@@ -321,7 +345,7 @@ export function CommandPalette() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder={tab === 'installed' ? 'Search installed models...' : 'Search models to download...'}
+              placeholder={tab === 'installed' ? 'Search installed models...' : tab === 'offline' ? 'Search GGUF models on Hugging Face...' : 'Search models to download...'}
               className="flex-1 bg-transparent outline-none text-sm"
               style={{ color: 'var(--color-text)' }}
             />
@@ -349,6 +373,11 @@ export function CommandPalette() {
         {tab === 'cloud' && cloudKeyError && (
           <div className="px-4 py-2 text-xs" style={{ color: 'var(--color-error)', background: 'rgba(220,38,38,0.05)' }}>
             {cloudKeyError}
+          </div>
+        )}
+        {tab === 'offline' && (
+          <div className="px-4 py-2 text-[11px]" style={{ color: 'var(--color-text-tertiary)', background: 'var(--color-bg-secondary)' }}>
+            Discover GGUF models from Hugging Face. Downloading and on-device execution will be enabled after the native runtime is installed.
           </div>
         )}
         {tab === 'installed' && !canPullModels && (
@@ -466,6 +495,48 @@ export function CommandPalette() {
                 </div>
               </div>
             </>
+          ) : tab === 'offline' ? (
+            <div className="px-3 py-2">
+              {offlineLoading && <div className="flex items-center gap-2 px-2 py-4 text-xs" style={{ color: 'var(--color-text-tertiary)' }}><Loader2 size={14} className="animate-spin" /> Searching Hugging Face GGUF models…</div>}
+              {offlineError && <div className="px-2 py-3 text-xs" style={{ color: 'var(--color-error)' }}>{offlineError}</div>}
+              {!offlineLoading && !offlineError && offlineModels.length === 0 && <div className="px-2 py-5 text-center text-xs" style={{ color: 'var(--color-text-tertiary)' }}>No GGUF models found. Try another search.</div>}
+              {offlineModels.map((model) => {
+                const isExpanded = expandedOffline === model.id;
+                const files = offlineFiles[model.id] || [];
+                return (
+                  <div key={model.id} className="mb-2 rounded-lg" style={{ border: '1px solid var(--color-border)' }}>
+                    <button onClick={() => {
+                      const next = isExpanded ? null : model.id;
+                      setExpandedOffline(next);
+                      if (next && !offlineFiles[model.id]) {
+                        void fetchOfflineModelFiles(model.id).then((items) => setOfflineFiles((prev) => ({ ...prev, [model.id]: items }))).catch((error: unknown) => setOfflineError(error instanceof Error ? error.message : 'Could not inspect model files'));
+                      }
+                    }} className="w-full flex items-center gap-2 px-3 py-2.5 text-left cursor-pointer" style={{ background: 'transparent' }}>
+                      <Cpu size={15} style={{ color: 'var(--color-accent)' }} />
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-xs truncate" style={{ color: 'var(--color-text)' }}>{model.id}</span>
+                        <span className="block text-[10px]" style={{ color: 'var(--color-text-tertiary)' }}>{model.downloads.toLocaleString()} downloads · {model.license || 'License not specified'}{model.gated ? ' · Gated' : ''}</span>
+                      </span>
+                      <span className="text-[10px]" style={{ color: 'var(--color-text-tertiary)' }}>{isExpanded ? 'Hide files' : 'View GGUF files'}</span>
+                    </button>
+                    {isExpanded && (
+                      <div className="px-3 pb-3" style={{ borderTop: '1px solid var(--color-border)' }}>
+                        {files.length === 0 ? <div className="pt-2 text-[10px]" style={{ color: 'var(--color-text-tertiary)' }}>Loading file metadata or no public GGUF files found…</div> : files.map((file) => (
+                          <div key={file.name} className="flex items-center gap-2 py-2">
+                            <div className="flex-1 min-w-0">
+                              <div className="text-[11px] break-all" style={{ color: 'var(--color-text)' }}>{file.name}</div>
+                              <div className="text-[10px]" style={{ color: 'var(--color-text-tertiary)' }}>{file.size === null ? 'Size unavailable' : file.size >= 1024 ** 3 ? `${(file.size / 1024 ** 3).toFixed(2)} GB` : `${(file.size / 1024 ** 2).toFixed(1)} MB`}</div>
+                            </div>
+                            <a href={`https://huggingface.co/${model.id}/blob/main/${file.name.split('/').map(encodeURIComponent).join('/')}`} target="_blank" rel="noopener noreferrer" className="text-[10px] px-2 py-1 rounded" style={{ color: 'var(--color-accent)', border: '1px solid var(--color-border)' }}>Model card</a>
+                          </div>
+                        ))}
+                        <div className="text-[10px] mt-1" style={{ color: 'var(--color-text-tertiary)' }}>Catalogue connected. Device downloads will be enabled with the native llama.cpp runtime.</div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           ) : (
             /* ── Cloud Models tab ── */
             <div className="px-4 py-2">
@@ -591,6 +662,8 @@ export function CommandPalette() {
             </>
           ) : tab === 'catalogue' ? (
             <span>Models are downloaded from the Ollama registry</span>
+          ) : tab === 'offline' ? (
+            <span>GGUF metadata from Hugging Face · no prompts are uploaded</span>
           ) : (
             <span>API keys are stored locally and never sent to Jarvis servers</span>
           )}
