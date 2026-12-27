@@ -59,8 +59,10 @@ def test_one_time_grant_can_only_be_consumed_once(github_client):
     })
     assert response.status_code == 200
     grant_id = response.json()["grant_id"]
-    assert client.post(f"/v1/plugins/github/authorize/consume/{grant_id}").status_code == 200
-    assert client.post(f"/v1/plugins/github/authorize/consume/{grant_id}").status_code == 403
+    consumed = client.post(f"/v1/plugins/github/authorize/consume/{grant_id}")
+    assert consumed.status_code == 200
+    reused = client.post(f"/v1/plugins/github/authorize/consume/{grant_id}")
+    assert reused.status_code == 403
 
 
 @pytest.mark.skipif(not HAS_FASTAPI, reason="fastapi not installed")
@@ -96,7 +98,9 @@ def test_deny_rule_blocks_future_requests(github_client):
 
 
 @pytest.mark.skipif(not HAS_FASTAPI, reason="fastapi not installed")
-def test_chat_permission_request_once_grant_is_consumed_by_next_tool_call(github_client):
+def test_chat_permission_request_once_grant_is_consumed_by_next_tool_call(
+    github_client,
+):
     from openjarvis.server.github_repository_router import authorize_repository_action
 
     client, _ = github_client
@@ -122,7 +126,9 @@ def test_chat_permission_always_allow_is_remembered(github_client):
     client, state = github_client
     with pytest.raises(PermissionError, match="approval card"):
         authorize_repository_action("octocat/demo", "write")
-    request_id = client.get("/v1/plugins/github/requests/pending").json()["requests"][0]["id"]
+    request_id = client.get("/v1/plugins/github/requests/pending").json()[
+        "requests"
+    ][0]["id"]
     response = client.post(
         f"/v1/plugins/github/requests/{request_id}/decision",
         json={"decision": "always"},
@@ -158,10 +164,13 @@ def test_github_approval_requests_and_grants_are_tenant_isolated(github_client):
     with tenant_context("account-a"):
         with pytest.raises(PermissionError, match="approval card"):
             authorize_repository_action("octocat/demo", "read")
-        request_a = client.get("/v1/plugins/github/requests/pending").json()["requests"][0]["id"]
+        request_a = client.get("/v1/plugins/github/requests/pending").json()[
+            "requests"
+        ][0]["id"]
 
     with tenant_context("account-b"):
-        assert client.get("/v1/plugins/github/requests/pending").json()["requests"] == []
+        pending = client.get("/v1/plugins/github/requests/pending").json()
+        assert pending["requests"] == []
         denied_cross_account = client.post(
             f"/v1/plugins/github/requests/{request_a}/decision",
             json={"decision": "once"},
@@ -169,7 +178,9 @@ def test_github_approval_requests_and_grants_are_tenant_isolated(github_client):
         assert denied_cross_account.status_code == 404
         with pytest.raises(PermissionError, match="approval card"):
             authorize_repository_action("octocat/demo", "read")
-        request_b = client.get("/v1/plugins/github/requests/pending").json()["requests"][0]["id"]
+        request_b = client.get("/v1/plugins/github/requests/pending").json()[
+            "requests"
+        ][0]["id"]
 
     with tenant_context("account-a"):
         approved = client.post(
@@ -180,6 +191,7 @@ def test_github_approval_requests_and_grants_are_tenant_isolated(github_client):
         assert authorize_repository_action("octocat/demo", "read") == "octocat/demo"
 
     with tenant_context("account-b"):
-        assert client.get("/v1/plugins/github/requests/pending").json()["requests"][0]["id"] == request_b
+        pending = client.get("/v1/plugins/github/requests/pending").json()
+        assert pending["requests"][0]["id"] == request_b
         with pytest.raises(PermissionError, match="approval card"):
             authorize_repository_action("octocat/demo", "read")
