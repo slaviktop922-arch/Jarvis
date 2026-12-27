@@ -132,7 +132,10 @@ class TestSpeechHeaders:
         """The offline GGUF catalogue calls the public Hugging Face Hub API."""
         csp = SECURITY_HEADERS["Content-Security-Policy"]
         assert (
-            "connect-src 'self' https://huggingface.co https://*.huggingface.co;" in csp
+            (
+            "connect-src 'self' https://huggingface.co "
+            "https://*.huggingface.co;"
+        ) in csp
         )
 
     def test_microphone_allowed_for_same_origin(self):
