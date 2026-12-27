@@ -435,9 +435,15 @@ def create_github_repository_router() -> APIRouter:
     def authorize(request: AuthorizationRequest) -> dict[str, Any]:
         repo, config = _require_repo(request.repository)
         if request.scope not in {"read", "write", "actions"}:
-            raise HTTPException(status_code=400, detail="Scope must be read, write, or actions.")
+            raise HTTPException(
+                status_code=400,
+                detail="Scope must be read, write, or actions.",
+            )
         if request.decision not in {"once", "always", "deny"}:
-            raise HTTPException(status_code=400, detail="Decision must be once, always, or deny.")
+            raise HTTPException(
+                status_code=400,
+                detail="Decision must be once, always, or deny.",
+            )
         key = f"{repo}:{request.scope}"
         saved = config["permissions"].get(key)
         if request.decision == "deny":
@@ -450,7 +456,9 @@ def create_github_repository_router() -> APIRouter:
         if saved == "deny":
             raise HTTPException(
                 status_code=403,
-                detail="Permission was previously denied for this repository and scope.",
+                detail=(
+                    "Permission was previously denied for this repository and scope."
+                ),
             )
         if saved == "always":
             return {
@@ -462,7 +470,12 @@ def create_github_repository_router() -> APIRouter:
         if request.decision == "always":
             config["permissions"][key] = "always"
             _save(config)
-            return {"authorized": True, "remembered": True, "repository": repo, "scope": request.scope}
+            return {
+                "authorized": True,
+                "remembered": True,
+                "repository": repo,
+                "scope": request.scope,
+            }
         grant_id = secrets.token_urlsafe(24)
         with _lock:
             _once_grants[grant_id] = {
