@@ -268,15 +268,16 @@ def create_github_repository_router() -> APIRouter:
             if key.split(":", 1)[0] not in removed
         }
         _save(config)
+        tenant = _tenant_id()
         with _lock:
             for grant_id, grant in list(_once_grants.items()):
-                if grant.get("repository") in removed:
+                if grant.get("tenant") == tenant and grant.get("repository") in removed:
                     _once_grants.pop(grant_id, None)
             for request_id, item in list(_pending_requests.items()):
-                if item.get("repository") in removed:
+                if item.get("tenant") == tenant and item.get("repository") in removed:
                     _pending_requests.pop(request_id, None)
             for key in list(_temporary_denials):
-                if key[0] in removed:
+                if key[0] == tenant and key[1] in removed:
                     _temporary_denials.pop(key, None)
         return {"repositories": requested, "permissions": config["permissions"]}
 
@@ -289,15 +290,16 @@ def create_github_repository_router() -> APIRouter:
             if key.split(":", 1)[0] != repo
         }
         _save(config)
+        tenant = _tenant_id()
         with _lock:
             for grant_id, grant in list(_once_grants.items()):
-                if grant.get("repository") == repo:
+                if grant.get("tenant") == tenant and grant.get("repository") == repo:
                     _once_grants.pop(grant_id, None)
             for request_id, item in list(_pending_requests.items()):
-                if item.get("repository") == repo:
+                if item.get("tenant") == tenant and item.get("repository") == repo:
                     _pending_requests.pop(request_id, None)
             for key in list(_temporary_denials):
-                if key[0] == repo:
+                if key[0] == tenant and key[1] == repo:
                     _temporary_denials.pop(key, None)
         return {"removed": repo}
 
@@ -319,6 +321,7 @@ def create_github_repository_router() -> APIRouter:
     @router.get("/requests/pending")
     def pending_permission_requests() -> dict[str, Any]:
         now = time.time()
+        tenant = _tenant_id()
         with _lock:
             for request_id, item in list(_pending_requests.items()):
                 if item.get("expires_at", 0) <= now:
@@ -326,6 +329,7 @@ def create_github_repository_router() -> APIRouter:
             requests = [
                 {"id": request_id, "repository": item["repository"], "scope": item["scope"]}
                 for request_id, item in _pending_requests.items()
+                if item.get("tenant") == tenant
             ]
         return {"requests": requests}
 
@@ -333,8 +337,14 @@ def create_github_repository_router() -> APIRouter:
     def decide_permission_request(request_id: str, request: PermissionDecision) -> dict[str, Any]:
         if request.decision not in {"once", "always", "deny"}:
             raise HTTPException(status_code=400, detail="Decision must be once, always, or deny.")
+        tenant = _tenant_id()
         with _lock:
-            pending = _pending_requests.pop(request_id, None)
+            candidate = _pending_requests.get(request_id)
+            pending = (
+                _pending_requests.pop(request_id, None)
+                if candidate and candidate.get("tenant") == tenant
+                else None
+            )
         if pending is None or pending.get("expires_at", 0) <= time.time():
             raise HTTPException(status_code=404, detail="Permission request expired or no longer exists.")
         repo = pending["repository"]
@@ -350,11 +360,14 @@ def create_github_repository_router() -> APIRouter:
             grant_id = secrets.token_urlsafe(24)
             with _lock:
                 _once_grants[grant_id] = {
-                    "repository": repo, "scope": scope, "expires_at": time.time() + 300
+                    "tenant": tenant,
+                    "repository": repo,
+                    "scope": scope,
+                    "expires_at": time.time() + 300,
                 }
             return {"decision": "once", "repository": repo, "scope": scope}
         with _lock:
-            _temporary_denials[(repo, scope)] = time.time() + 300
+            _temporary_denials[(tenant, repo, scope)] = time.time() + 300
         return {"decision": "deny", "repository": repo, "scope": scope}
 
     @router.post("/authorize")
@@ -379,6 +392,7 @@ def create_github_repository_router() -> APIRouter:
         grant_id = secrets.token_urlsafe(24)
         with _lock:
             _once_grants[grant_id] = {
+                "tenant": _tenant_id(),
                 "repository": repo,
                 "scope": request.scope,
                 "expires_at": time.time() + 300,
@@ -387,8 +401,14 @@ def create_github_repository_router() -> APIRouter:
 
     @router.post("/authorize/consume/{grant_id}")
     def consume_grant(grant_id: str) -> dict[str, Any]:
+        tenant = _tenant_id()
         with _lock:
-            grant = _once_grants.pop(grant_id, None)
+            candidate = _once_grants.get(grant_id)
+            grant = (
+                _once_grants.pop(grant_id, None)
+                if candidate and candidate.get("tenant") == tenant
+                else None
+            )
         if grant is None or grant.get("expires_at", 0) <= time.time():
             raise HTTPException(status_code=403, detail="One-time permission is invalid, expired, or already used.")
         grant.pop("expires_at", None)
