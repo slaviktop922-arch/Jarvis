@@ -18,8 +18,7 @@ def test_video_id_rejects_untrusted_or_malformed_urls():
 
 def test_bundled_youtube_skill_exists_and_has_frontmatter():
     skill = (
-        Path(__file__).parents[2]
-        / "src/openjarvis/skills/data/youtube-agent/SKILL.md"
+        Path(__file__).parents[2] / "src/openjarvis/skills/data/youtube-agent/SKILL.md"
     )
     content = skill.read_text(encoding="utf-8")
     assert content.startswith("---\n")

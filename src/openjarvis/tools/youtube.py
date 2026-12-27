@@ -16,8 +16,7 @@ from openjarvis.tools._stubs import BaseTool, ToolSpec
 _BASE = "https://www.youtube.com"
 _HEADERS = {
     "User-Agent": (
-        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-        "Chrome/120 Safari/537.36"
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36"
     )
 }
 
@@ -272,8 +271,7 @@ class YouTubeVideoInfoTool(BaseTool):
                 f"Видео: {data.get('title', 'Без названия')}\n"
                 f"Канал: {data.get('author_name', 'не указан')}\n"
                 f"Ссылка: {url}\n"
-                f"Миниатюра: {data.get('thumbnail_url', '')}\n"
-                (
+                f"Миниатюра: {data.get('thumbnail_url', '')}\n"(
                     "Примечание: публичный oEmbed не предоставляет точное число "
                     "просмотров, лайков или длительность."
                 )
