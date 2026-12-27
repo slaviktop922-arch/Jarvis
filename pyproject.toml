@@ -262,7 +262,6 @@ fallback_version = "0.0.0+unknown"
 
 [tool.uv]
 override-dependencies = [
-    "pillow>=13.0.1",
     "transformers>=5.25.0",
     "ujson>=6.0.0",
 ]
