@@ -145,7 +145,9 @@ class GitHubRepositoryListFilesTool(BaseTool):
                 },
                 "grant_id": {
                     "type": "string",
-                    "description": "One-time approval token supplied by the approval UI.",
+                    "description": (
+                        "One-time approval token supplied by the approval UI."
+                    ),
                 },
             }, "required": ["repository"]},
             category="github",
@@ -255,7 +257,9 @@ class GitHubRepositoryCreateBranchTool(BaseTool):
                 "branch": {"type": "string"},
                 "base": {
                     "type": "string",
-                    "description": "Existing base branch; defaults to the repository default branch.",
+                    "description": (
+                        "Existing base branch; defaults to the repository default branch."
+                    ),
                 },
                 "grant_id": {"type": "string"},
             }, "required": ["repository", "branch"]},
@@ -313,7 +317,9 @@ class GitHubRepositoryUpdateFileTool(BaseTool):
                 "branch": {"type": "string"},
                 "sha": {
                     "type": "string",
-                    "description": "Existing file blob SHA for updates; omit to create a new file.",
+                    "description": (
+                        "Existing file blob SHA for updates; omit to create a new file."
+                    ),
                 },
                 "grant_id": {"type": "string"},
             }, "required": ["repository", "path", "content", "message", "branch"]},
@@ -386,7 +392,8 @@ class GitHubRepositoryCreatePullRequestTool(BaseTool):
             base = str(params.get("base") or "main").strip()
             if head == base:
                 raise ValueError(
-                    "Pull requests must come from a feature branch into a different base branch."
+                    "Pull requests must come from a feature branch into a "
+                    "different base branch."
                 )
             data = _call_github("POST", _repo_path(repo, "/pulls"), json={
                 "title": str(params["title"])[:250],
@@ -575,7 +582,9 @@ class GitHubActionsListRunsTool(BaseTool):
 
     def execute(self, **params: Any) -> ToolResult:
         try:
-            repo = _authorize(params["repository"], "actions", params.get("grant_id", ""))
+            repo = _authorize(
+                params["repository"], "actions", params.get("grant_id", "")
+            )
             limit = max(1, min(int(params.get("limit", 10)), 50))
             query = {"per_page": limit}
             if params.get("branch"):
