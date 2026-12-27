@@ -84,7 +84,8 @@ def _config() -> dict[str, Any]:
             {item for item in repositories if isinstance(item, str)}
         ),
         "permissions": {
-            key: value for key, value in permissions.items()
+            key: value
+            for key, value in permissions.items()
             if isinstance(key, str)
             and isinstance(value, str)
             and value in {"always", "deny"}
@@ -146,7 +147,6 @@ def _require_repo(repository: str) -> tuple[str, dict[str, Any]]:
     return repo, config
 
 
-
 def authorize_repository_action(repository: str, scope: str, grant_id: str = "") -> str:
     """Enforce the active tenant's allowlist and consume a matching grant."""
     repo, config = _require_repo(repository)
@@ -186,7 +186,8 @@ def authorize_repository_action(repository: str, scope: str, grant_id: str = "")
         else:
             grant_key = next(
                 (
-                    key for key, item in _once_grants.items()
+                    key
+                    for key, item in _once_grants.items()
                     if item.get("tenant") == tenant
                     and item.get("repository") == repo
                     and item.get("scope") == scope
@@ -210,7 +211,8 @@ def authorize_repository_action(repository: str, scope: str, grant_id: str = "")
 
         request_id = next(
             (
-                key for key, item in _pending_requests.items()
+                key
+                for key, item in _pending_requests.items()
                 if item.get("tenant") == tenant
                 and item.get("repository") == repo
                 and item.get("scope") == scope
@@ -294,7 +296,8 @@ def create_github_repository_router() -> APIRouter:
         removed = set(config["repositories"]) - set(requested)
         config["repositories"] = requested
         config["permissions"] = {
-            key: value for key, value in config["permissions"].items()
+            key: value
+            for key, value in config["permissions"].items()
             if key.split(":", 1)[0] not in removed
         }
         _save(config)
@@ -318,7 +321,8 @@ def create_github_repository_router() -> APIRouter:
             item for item in config["repositories"] if item != repo
         ]
         config["permissions"] = {
-            key: value for key, value in config["permissions"].items()
+            key: value
+            for key, value in config["permissions"].items()
             if key.split(":", 1)[0] != repo
         }
         _save(config)
