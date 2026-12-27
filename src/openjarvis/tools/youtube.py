@@ -292,7 +292,8 @@ class YouTubeVideoInfoTool(BaseTool):
                 tool_name=self.tool_id,
                 content=(
                     "YouTube не предоставил публичную информацию об этом видео "
-                    f"(HTTP {exc.response.status_code}). Проверь ссылку и доступность ролика."
+                    f"(HTTP {exc.response.status_code}). "
+                    "Проверь ссылку и доступность ролика."
                 ),
                 success=False,
             )
