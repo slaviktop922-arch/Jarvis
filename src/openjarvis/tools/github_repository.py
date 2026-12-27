@@ -45,9 +45,7 @@ def _call_github_text(path: str) -> str:
         remaining = 50000
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
             names = sorted(
-                name
-                for name in archive.namelist()
-                if name.lower().endswith(".txt")
+                name for name in archive.namelist() if name.lower().endswith(".txt")
             )
             for name in names:
                 if remaining <= 0:
