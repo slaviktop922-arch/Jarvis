@@ -1475,7 +1475,10 @@ async def synthesize_speech(request: Request, body: SpeechSynthesizeRequest):
             logger.exception("Fallback speech synthesis failed")
             raise HTTPException(
                 status_code=502,
-                detail="The primary TTS quota is exhausted and the fallback provider failed.",
+                detail=(
+                    "The primary TTS quota is exhausted and "
+                    "the fallback provider failed."
+                ),
             ) from fallback_exc
 
     return Response(
