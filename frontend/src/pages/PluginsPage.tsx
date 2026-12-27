@@ -119,7 +119,14 @@ export function PluginsPage() {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.detail || `Server returned ${response.status}`);
-      setGithub((current) => current ? { ...current, permissions: { ...current.permissions, [`${repository}:${scope}`]: decision === 'ask' ? undefined as unknown as string : decision } } : current);
+      setGithub((current) => {
+        if (!current) return current;
+        const permissions = { ...current.permissions };
+        const key = `${repository}:${scope}`;
+        if (decision === 'ask') delete permissions[key];
+        else permissions[key] = decision;
+        return { ...current, permissions };
+      });
       setGithubMessage(`Permission updated for ${repository}.`);
     } catch (e) {
       setGithubError(e instanceof Error ? e.message : 'Could not update permission');
