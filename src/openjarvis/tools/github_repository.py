@@ -340,7 +340,8 @@ class GitHubRepositoryUpdateFileTool(BaseTool):
                     "sha": {
                         "type": "string",
                         "description": (
-                            "Existing file blob SHA for updates; omit to create a new file."
+                            "Existing file blob SHA for updates; omit to create "
+                            "a new file."
                         ),
                     },
                     "grant_id": {"type": "string"},
