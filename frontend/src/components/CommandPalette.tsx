@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { Search, Cpu, X, Download, Loader2, Trash2, Check, Cloud, Key, Eye, EyeOff } from 'lucide-react';
 import { useAppStore } from '../lib/store';
+import { searchOfflineModels, fetchOfflineModelFiles, type OfflineModelSummary, type OfflineModelFile } from '../lib/offline-model-catalog';
 import {
   pullModel,
   deleteModel,
@@ -77,7 +78,7 @@ const CLOUD_PROVIDERS: CloudProvider[] = [
   },
 ];
 
-type Tab = 'installed' | 'catalogue' | 'cloud';
+type Tab = 'installed' | 'catalogue' | 'offline' | 'cloud';
 
 export function CommandPalette() {
   const [query, setQuery] = useState('');
@@ -93,6 +94,11 @@ export function CommandPalette() {
   const [cloudKeyStatus, setCloudKeyStatus] = useState<Record<string, boolean>>({});
   const [cloudKeyError, setCloudKeyError] = useState<string | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [offlineModels, setOfflineModels] = useState<OfflineModelSummary[]>([]);
+  const [offlineLoading, setOfflineLoading] = useState(false);
+  const [offlineError, setOfflineError] = useState<string | null>(null);
+  const [offlineFiles, setOfflineFiles] = useState<Record<string, OfflineModelFile[]>>({});
+  const [expandedOffline, setExpandedOffline] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const models = useAppStore((s) => s.models);
@@ -271,7 +277,7 @@ export function CommandPalette() {
     catalogue: 'Download',
     cloud: 'Cloud Models',
   };
-  const visibleTabs = (['installed', 'catalogue', 'cloud'] as Tab[])
+  const visibleTabs = (['installed', 'catalogue', 'offline', 'cloud'] as Tab[])
     .filter((t) => t !== 'catalogue' || canPullModels);
 
   return (
@@ -321,7 +327,7 @@ export function CommandPalette() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder={tab === 'installed' ? 'Search installed models...' : 'Search models to download...'}
+              placeholder={tab === 'installed' ? 'Search installed models...' : tab === 'offline' ? 'Search GGUF models on Hugging Face...' : 'Search models to download...'}
               className="flex-1 bg-transparent outline-none text-sm"
               style={{ color: 'var(--color-text)' }}
             />
@@ -349,6 +355,11 @@ export function CommandPalette() {
         {tab === 'cloud' && cloudKeyError && (
           <div className="px-4 py-2 text-xs" style={{ color: 'var(--color-error)', background: 'rgba(220,38,38,0.05)' }}>
             {cloudKeyError}
+          </div>
+        )}
+        {tab === 'offline' && (
+          <div className="px-4 py-2 text-[11px]" style={{ color: 'var(--color-text-tertiary)', background: 'var(--color-bg-secondary)' }}>
+            Discover GGUF models from Hugging Face. Downloading and on-device execution will be enabled after the native runtime is installed.
           </div>
         )}
         {tab === 'installed' && !canPullModels && (
