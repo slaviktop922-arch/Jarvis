@@ -11,13 +11,19 @@ def test_read_file_checks_repository_permission(monkeypatch):
     from openjarvis.tools import github_repository as tools
 
     calls = []
-    monkeypatch.setattr(tools, "_authorize", lambda repo, scope, grant="": calls.append((repo, scope)) or repo)
+    def authorize(repo, scope, grant=""):
+        calls.append((repo, scope))
+        return repo
+
+    monkeypatch.setattr(tools, "_authorize", authorize)
     monkeypatch.setattr(tools, "_call_github", lambda method, path, **kwargs: {
         "encoding": "base64",
         "content": "SGVsbG8=",
         "sha": "blob-sha",
     })
-    result = GitHubRepositoryReadFileTool().execute(repository="octocat/demo", path="README.md")
+    result = GitHubRepositoryReadFileTool().execute(
+        repository="octocat/demo", path="README.md"
+    )
     assert result.success is True
     assert "Hello" in result.content
     assert calls == [("octocat/demo", "read")]
