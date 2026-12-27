@@ -258,7 +258,8 @@ class GitHubRepositoryCreateBranchTool(BaseTool):
                 "base": {
                     "type": "string",
                     "description": (
-                        "Existing base branch; defaults to the repository default branch."
+                        "Existing base branch; defaults to the repository "
+                        "default branch."
                     ),
                 },
                 "grant_id": {"type": "string"},
@@ -626,7 +627,9 @@ class GitHubActionsGetRunJobsTool(BaseTool):
 
     def execute(self, **params: Any) -> ToolResult:
         try:
-            repo = _authorize(params["repository"], "actions", params.get("grant_id", ""))
+            repo = _authorize(
+                params["repository"], "actions", params.get("grant_id", "")
+            )
             run_id = int(params["run_id"])
             if run_id <= 0:
                 raise ValueError("A valid workflow run ID is required.")
