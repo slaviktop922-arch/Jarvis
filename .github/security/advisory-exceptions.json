@@ -44,6 +44,17 @@
       "reason": "Tauri notification and single-instance plugins currently constrain zbus to the 5.x line; the upstream plugin migration to zbus 6 is tracked publicly. This exact-version exception covers only the local D-Bus availability advisory and must be removed when compatible plugin releases are available.",
       "upstream": "https://github.com/tauri-apps/plugins-workspace/issues/3716",
       "expires": "2027-03-27"
+    },
+    {
+      "lockfile": "uv.lock",
+      "package": "pillow",
+      "version": "13.0.0",
+      "advisories": [
+        "GHSA-rr9w-vmjp-9cg9"
+      ],
+      "reason": "The upstream Pillow fix is merged but no patched PyPI release is available yet. This exact-version exception is temporary for the ImageMath integer-overflow advisory and must be removed as soon as Pillow publishes a fixed release.",
+      "upstream": "https://github.com/python-pillow/Pillow/pull/10641",
+      "expires": "2027-03-27"
     }
   ]
 }
