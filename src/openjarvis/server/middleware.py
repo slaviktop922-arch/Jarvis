@@ -51,9 +51,11 @@ def create_security_middleware() -> Any:
                 "camera=(), microphone=(self), geolocation=()"
             )
             # media-src blob: lets the UI play synthesized speech, which arrives
-            # as a blob URL; default-src alone refused it.
+            # as a blob URL. connect-src explicitly permits the public Hugging
+            # Face Hub API used by the offline GGUF model catalogue/download UI.
             response.headers["Content-Security-Policy"] = (
                 "default-src 'self' 'unsafe-inline' 'unsafe-eval'; "
+                "connect-src 'self' https://huggingface.co https://*.huggingface.co; "
                 "media-src 'self' blob:"
             )
             return response
@@ -70,6 +72,8 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "strict-origin-when-cross-origin",
     "Permissions-Policy": "camera=(), microphone=(self), geolocation=()",
     "Content-Security-Policy": (
-        "default-src 'self' 'unsafe-inline' 'unsafe-eval'; media-src 'self' blob:"
+        "default-src 'self' 'unsafe-inline' 'unsafe-eval'; "
+        "connect-src 'self' https://huggingface.co https://*.huggingface.co; "
+        "media-src 'self' blob:"
     ),
 }
