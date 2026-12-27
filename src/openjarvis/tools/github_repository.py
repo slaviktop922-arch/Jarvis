@@ -166,6 +166,7 @@ class GitHubRepositoryUpdateFileTool(BaseTool):
                 "content": {"type": "string"},
                 "message": {"type": "string"},
                 "branch": {"type": "string"},
+                "sha": {"type": "string", "description": "Existing file blob SHA for updates; omit to create a new file."},
                 "grant_id": {"type": "string"},
             }, "required": ["repository", "path", "content", "message", "branch"]},
             category="github",
@@ -182,14 +183,13 @@ class GitHubRepositoryUpdateFileTool(BaseTool):
             if not branch or branch in {"main", "master"}:
                 raise ValueError("File changes must target a feature branch, not main/master.")
             api_path = _repo_path(repo, "/contents/" + quote(path, safe="/"))
-            existing = _call_github("GET", api_path, params={"ref": branch})
             payload = {
                 "message": str(params["message"])[:200],
                 "content": base64.b64encode(str(params["content"]).encode("utf-8")).decode("ascii"),
                 "branch": branch,
             }
-            if isinstance(existing, dict) and existing.get("sha"):
-                payload["sha"] = existing["sha"]
+            if params.get("sha"):
+                payload["sha"] = str(params["sha"])
             updated = _call_github("PUT", api_path, json=payload)
             return _result(self.tool_id, {"repository": repo, "path": path, "branch": branch, "commit_sha": updated.get("commit", {}).get("sha")})
         except Exception as exc:
