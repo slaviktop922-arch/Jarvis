@@ -77,6 +77,7 @@ export function CloudModelLibrary() {
 
   const selectedFileInfo = files.find(file => file.name === selectedFile);
   const selectedFileTooLargeForQuota = !!selectedFileInfo
+    && typeof selectedFileInfo.size === 'number'
     && quota !== null
     && selectedFileInfo.size > quota.available_bytes;
 
