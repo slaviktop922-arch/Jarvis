@@ -120,11 +120,19 @@ def _attach_youtube_tools_to_agent(agent) -> list[str]:
             "call youtube_video_info. When asked to open or share a video, call "
             "youtube_open_video."
         )
-        current_prompt = getattr(agent, "_system_prompt", None)
-        if isinstance(current_prompt, str) and instruction not in current_prompt:
-            agent._system_prompt = (
-                current_prompt.rstrip() + "\n\n" + instruction
-            ).strip()
+        # NativeReActAgent builds its system prompt on every run from
+        # _skill_few_shot_examples. Put the routing guidance there so it is
+        # actually present in the prompt sent to the model.
+        skill_examples = getattr(agent, "_skill_few_shot_examples", None)
+        if isinstance(skill_examples, list):
+            if instruction not in skill_examples:
+                skill_examples.append(instruction)
+        else:
+            current_prompt = getattr(agent, "_system_prompt", None)
+            if isinstance(current_prompt, str) and instruction not in current_prompt:
+                agent._system_prompt = (
+                    current_prompt.rstrip() + "\n\n" + instruction
+                ).strip()
 
         attached = sorted({name for name, _ in expected}.intersection(executor_tools))
         logger.info(
