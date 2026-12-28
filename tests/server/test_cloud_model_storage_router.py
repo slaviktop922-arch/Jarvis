@@ -24,7 +24,7 @@ def test_validates_hugging_face_model_and_relative_gguf_path():
         ("owner/repo", "../model.gguf"),
         ("owner/repo", "/model.gguf"),
         ("owner/repo", "weights/model.bin"),
-        ("owner/repo", "weights\\\\model.gguf"),
+        ("owner/repo", "weights\\\\..\\\\model.gguf"),
     ],
 )
 def test_rejects_unsafe_or_non_gguf_model_paths(model_id, file_name):
