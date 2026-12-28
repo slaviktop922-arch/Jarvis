@@ -12,7 +12,8 @@ import re
 import uuid
 from pathlib import PurePosixPath
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urljoin, urlsplit
+import base64
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
@@ -176,6 +177,116 @@ async def _list_rows(
             detail="Cloud storage returned invalid file metadata.",
         )
     return [row for row in rows if isinstance(row, dict)]
+
+
+
+_TUS_CHUNK_BYTES = 6 * 1024 * 1024
+
+
+def _tus_upload_endpoint(base_url: str) -> str:
+    """Use Supabase's direct storage hostname for hosted projects."""
+    parsed = urlsplit(base_url)
+    host = parsed.hostname or ""
+    if host.endswith(".supabase.co") and not host.endswith(".storage.supabase.co"):
+        project_ref = host.removesuffix(".supabase.co")
+        host = f"{project_ref}.storage.supabase.co"
+        port = f":{parsed.port}" if parsed.port else ""
+        return f"{parsed.scheme}://{host}{port}/storage/v1/upload/resumable"
+    origin = f"{parsed.scheme}://{parsed.netloc}"
+    return f"{origin}/storage/v1/upload/resumable"
+
+
+def _tus_metadata(bucket: str, object_path: str) -> str:
+    """Encode the required Supabase TUS upload metadata fields."""
+    values = {
+        "bucketName": bucket,
+        "objectName": object_path,
+        "contentType": "application/octet-stream",
+        "cacheControl": "3600",
+    }
+    return ",".join(
+        f"{key} {base64.b64encode(value.encode('utf-8')).decode('ascii')}"
+        for key, value in values.items()
+    )
+
+
+async def _upload_stream_with_tus(
+    client: httpx.AsyncClient,
+    upstream: httpx.Response,
+    *,
+    base_url: str,
+    bucket: str,
+    object_path: str,
+    size: int,
+    headers: dict[str, str],
+) -> str:
+    """Stream a verified upstream object into Supabase in resumable chunks."""
+    endpoint = _tus_upload_endpoint(base_url)
+    tus_headers = {
+        **headers,
+        "Tus-Resumable": "1.0.0",
+        "Upload-Length": str(size),
+        "Upload-Metadata": _tus_metadata(bucket, object_path),
+        "x-upsert": "false",
+    }
+    created = await client.post(endpoint, headers=tus_headers)
+    if created.status_code not in {200, 201}:
+        raise _provider_error(created, "resumable upload initialization")
+
+    location = created.headers.get("Location")
+    if not location:
+        raise HTTPException(
+            status_code=502,
+            detail="Cloud storage did not return a resumable upload URL.",
+        )
+    upload_url = urljoin(endpoint.rstrip("/") + "/", location)
+    endpoint_parts = urlsplit(endpoint)
+    upload_parts = urlsplit(upload_url)
+    if (
+        upload_parts.scheme != "https"
+        or upload_parts.netloc != endpoint_parts.netloc
+        or not upload_parts.path.startswith(
+            "/storage/v1/upload/resumable/"
+        )
+    ):
+        raise HTTPException(
+            status_code=502,
+            detail="Cloud storage returned an unsafe resumable upload URL.",
+        )
+
+    offset = 0
+    async for chunk in upstream.aiter_bytes(_TUS_CHUNK_BYTES):
+        if not chunk:
+            continue
+        next_offset = offset + len(chunk)
+        if next_offset > size:
+            raise RuntimeError("Downloaded model exceeded its verified size.")
+        response = await client.patch(
+            upload_url,
+            headers={
+                **headers,
+                "Tus-Resumable": "1.0.0",
+                "Upload-Offset": str(offset),
+                "Content-Type": "application/offset+octet-stream",
+                "Content-Length": str(len(chunk)),
+            },
+            content=chunk,
+        )
+        if response.status_code != 204:
+            raise _provider_error(response, "resumable upload chunk")
+        received_offset = response.headers.get("Upload-Offset")
+        if received_offset != str(next_offset):
+            raise HTTPException(
+                status_code=502,
+                detail="Cloud storage returned an unexpected upload offset.",
+            )
+        offset = next_offset
+
+    if offset != size:
+        raise RuntimeError(
+            "Downloaded model did not match its verified size."
+        )
+    return upload_url
 
 
 def create_cloud_model_storage_router() -> APIRouter:
@@ -354,35 +465,15 @@ def create_cloud_model_storage_router() -> APIRouter:
                             ),
                         )
 
-                    sent = 0
-
-                    async def chunks():
-                        nonlocal sent
-                        async for chunk in upstream.aiter_bytes(1024 * 1024):
-                            sent += len(chunk)
-                            if sent > size:
-                                raise RuntimeError(
-                                    "Downloaded model exceeded its verified size."
-                                )
-                            yield chunk
-
-                    upload_headers = {
-                        **admin_headers,
-                        "Content-Type": "application/octet-stream",
-                        "Content-Length": str(size),
-                        "x-upsert": "false",
-                    }
-                    uploaded = await client.post(
-                        storage_url,
-                        headers=upload_headers,
-                        content=chunks(),
+                    tus_upload_url = await _upload_stream_with_tus(
+                        client,
+                        upstream,
+                        base_url=base_url,
+                        bucket=bucket,
+                        object_path=object_path,
+                        size=size,
+                        headers=admin_headers,
                     )
-                    if not uploaded.is_success:
-                        raise _provider_error(uploaded, "model upload")
-                    if sent != size:
-                        raise RuntimeError(
-                            "Downloaded model did not match its verified size."
-                        )
 
                 await _rest_request(
                     client,
@@ -397,7 +488,19 @@ def create_cloud_model_storage_router() -> APIRouter:
                 )
             except Exception:
                 # A failed transfer must release the reserved quota and remove
-                # any partially uploaded private object.
+                # any partial TUS session or completed private object.
+                upload_url = locals().get("tus_upload_url")
+                if upload_url:
+                    try:
+                        await client.delete(
+                            upload_url,
+                            headers={
+                                **admin_headers,
+                                "Tus-Resumable": "1.0.0",
+                            },
+                        )
+                    except Exception:
+                        pass
                 try:
                     await client.delete(storage_url, headers=admin_headers)
                 except Exception:
