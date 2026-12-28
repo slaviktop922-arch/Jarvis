@@ -19,6 +19,7 @@ def test_github_tools_are_attached_to_model_and_executor():
         _tools=[],
         _executor=SimpleNamespace(_tools={}),
         _system_prompt="You are Jarvis.",
+        _skill_few_shot_examples=[],
         agent_id="test-agent",
     )
 
@@ -29,7 +30,10 @@ def test_github_tools_are_attached_to_model_and_executor():
     assert set(_GITHUB_REPOSITORY_TOOL_NAMES).issubset(model_tools)
     for name in _GITHUB_REPOSITORY_TOOL_NAMES:
         assert agent._executor._tools[name] is model_tools[name]
-    assert "Do not answer" in agent._system_prompt
+    assert any(
+        "Do not answer" in example
+        for example in agent._skill_few_shot_examples
+    )
 
 
 def test_github_attachment_reuses_executor_instance_in_both_tables():
@@ -44,6 +48,7 @@ def test_github_attachment_reuses_executor_instance_in_both_tables():
             _tools={"github_repository_list_files": executor_instance}
         ),
         _system_prompt="",
+        _skill_few_shot_examples=[],
     )
 
     _attach_github_repository_tools_to_agent(agent)
