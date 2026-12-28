@@ -343,7 +343,11 @@ def create_cloud_model_storage_router() -> APIRouter:
                             ),
                         )
                     upstream_size = upstream.headers.get("content-length")
-                    if upstream_size and upstream_size.isdigit() and int(upstream_size) != size:
+                    if (
+                        upstream_size
+                        and upstream_size.isdigit()
+                        and int(upstream_size) != size
+                    ):
                         raise HTTPException(
                             status_code=409,
                             detail=(
