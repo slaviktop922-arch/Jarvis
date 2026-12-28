@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ExternalLink, RefreshCw, RotateCw } from 'lucide-react';
+import { Download, RefreshCw, RotateCw } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 
 type Release = {
@@ -114,10 +114,16 @@ export function UpdateCenter() {
                 <pre className="text-xs whitespace-pre-wrap break-words max-h-52 overflow-auto"
                   style={{ color: 'var(--color-text-secondary)', fontFamily: 'inherit' }}>{info.latest.body}</pre>
               )}
-              {info.latest.url && (
-                <a href={info.latest.url} target="_blank" rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-xs underline"
-                  style={{ color: 'var(--color-accent)' }}>Release details <ExternalLink size={12} /></a>
+              {info.latest.assets.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {info.latest.assets.map(asset => (
+                    <a key={asset.name} href={asset.url}
+                      className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs"
+                      style={{ borderColor: 'var(--color-border)', color: 'var(--color-accent)' }}>
+                      <Download size={13} /> {asset.name}
+                    </a>
+                  ))}
+                </div>
               )}
             </div>
           )}
