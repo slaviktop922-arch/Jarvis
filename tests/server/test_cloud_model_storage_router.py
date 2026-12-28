@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from types import SimpleNamespace
 
 import pytest
@@ -30,6 +31,33 @@ def test_rejects_unsafe_or_non_gguf_model_paths(model_id, file_name):
     with pytest.raises(HTTPException) as error:
         storage._validated_model_file(model_id, file_name)
     assert error.value.status_code == 400
+
+
+
+def test_tus_endpoint_uses_direct_storage_hostname():
+    assert storage._tus_upload_endpoint(
+        "https://exampleproject.supabase.co"
+    ) == (
+        "https://exampleproject.storage.supabase.co"
+        "/storage/v1/upload/resumable"
+    )
+
+
+def test_tus_metadata_encodes_private_object_fields():
+    metadata = storage._tus_metadata(
+        "private-model-library", "account/model.gguf"
+    )
+    decoded = {
+        key: base64.b64decode(value).decode("utf-8")
+        for item in metadata.split(",")
+        for key, value in [item.split(" ", 1)]
+    }
+    assert decoded == {
+        "bucketName": "private-model-library",
+        "objectName": "account/model.gguf",
+        "contentType": "application/octet-stream",
+        "cacheControl": "3600",
+    }
 
 
 def test_cloud_storage_requires_server_only_supabase_secret(monkeypatch):
