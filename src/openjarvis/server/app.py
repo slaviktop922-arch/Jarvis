@@ -182,19 +182,45 @@ def _attach_github_repository_tools_to_agent(agent) -> list[str]:
         from openjarvis.core.registry import ToolRegistry
 
         tool_classes = {
-            "github_repository_list_files": github_repository_tools.GitHubRepositoryListFilesTool,
-            "github_repository_read_file": github_repository_tools.GitHubRepositoryReadFileTool,
-            "github_repository_create_branch": github_repository_tools.GitHubRepositoryCreateBranchTool,
-            "github_repository_update_file": github_repository_tools.GitHubRepositoryUpdateFileTool,
-            "github_repository_create_pull_request": github_repository_tools.GitHubRepositoryCreatePullRequestTool,
-            "github_actions_dispatch": github_repository_tools.GitHubActionsDispatchTool,
-            "github_repository_list_issues": github_repository_tools.GitHubRepositoryListIssuesTool,
-            "github_repository_list_pull_requests": github_repository_tools.GitHubRepositoryListPullRequestsTool,
-            "github_actions_list_runs": github_repository_tools.GitHubActionsListRunsTool,
-            "github_actions_get_run_jobs": github_repository_tools.GitHubActionsGetRunJobsTool,
-            "github_actions_get_job_logs": github_repository_tools.GitHubActionsGetJobLogsTool,
-            "github_repository_get_issue": github_repository_tools.GitHubRepositoryGetIssueTool,
-            "github_repository_get_pull_request": github_repository_tools.GitHubRepositoryGetPullRequestTool,
+            "github_repository_list_files": (
+                github_repository_tools.GitHubRepositoryListFilesTool
+            ),
+            "github_repository_read_file": (
+                github_repository_tools.GitHubRepositoryReadFileTool
+            ),
+            "github_repository_create_branch": (
+                github_repository_tools.GitHubRepositoryCreateBranchTool
+            ),
+            "github_repository_update_file": (
+                github_repository_tools.GitHubRepositoryUpdateFileTool
+            ),
+            "github_repository_create_pull_request": (
+                github_repository_tools.GitHubRepositoryCreatePullRequestTool
+            ),
+            "github_actions_dispatch": (
+                github_repository_tools.GitHubActionsDispatchTool
+            ),
+            "github_repository_list_issues": (
+                github_repository_tools.GitHubRepositoryListIssuesTool
+            ),
+            "github_repository_list_pull_requests": (
+                github_repository_tools.GitHubRepositoryListPullRequestsTool
+            ),
+            "github_actions_list_runs": (
+                github_repository_tools.GitHubActionsListRunsTool
+            ),
+            "github_actions_get_run_jobs": (
+                github_repository_tools.GitHubActionsGetRunJobsTool
+            ),
+            "github_actions_get_job_logs": (
+                github_repository_tools.GitHubActionsGetJobLogsTool
+            ),
+            "github_repository_get_issue": (
+                github_repository_tools.GitHubRepositoryGetIssueTool
+            ),
+            "github_repository_get_pull_request": (
+                github_repository_tools.GitHubRepositoryGetPullRequestTool
+            ),
         }
 
         agent_tools = getattr(agent, "_tools", None)
