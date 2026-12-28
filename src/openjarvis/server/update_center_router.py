@@ -12,7 +12,9 @@ from fastapi import APIRouter, HTTPException
 
 router = APIRouter(prefix="/api/update-center", tags=["updates"])
 
-_RELEASES_URL = "https://api.github.com/repos/slaviktop922-arch/Jarvis/releases?per_page=10"
+_RELEASES_URL = (
+    "https://api.github.com/repos/slaviktop922-arch/Jarvis/releases?per_page=10"
+)
 _CACHE_TTL = 300.0
 _cache: dict[str, Any] = {"expires": 0.0, "value": None}
 
@@ -47,10 +49,16 @@ async def update_center() -> dict[str, Any]:
             response.raise_for_status()
             raw = response.json()
         except (httpx.HTTPError, ValueError) as exc:
-            raise HTTPException(status_code=502, detail="Could not check published Jarvis updates.") from exc
+            raise HTTPException(
+                status_code=502,
+                detail="Could not check published Jarvis updates.",
+            ) from exc
 
     if not isinstance(raw, list):
-        raise HTTPException(status_code=502, detail="GitHub returned an invalid release catalogue.")
+        raise HTTPException(
+            status_code=502,
+            detail="GitHub returned an invalid release catalogue.",
+        )
 
     releases: list[dict[str, Any]] = []
     for item in raw:
@@ -60,7 +68,9 @@ async def update_center() -> dict[str, Any]:
         releases.append(
             {
                 "tag": str(item.get("tag_name") or ""),
-                "name": str(item.get("name") or item.get("tag_name") or "Jarvis release"),
+                "name": str(
+                    item.get("name") or item.get("tag_name") or "Jarvis release"
+                ),
                 "body": str(item.get("body") or "")[:12000],
                 "prerelease": bool(item.get("prerelease")),
                 "published_at": item.get("published_at"),
