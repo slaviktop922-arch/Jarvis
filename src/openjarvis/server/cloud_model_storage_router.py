@@ -6,6 +6,7 @@ derived from the authenticated Google session; clients cannot submit an owner.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import os
 import re
@@ -13,7 +14,6 @@ import uuid
 from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import quote, urljoin, urlsplit
-import base64
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
@@ -255,37 +255,51 @@ async def _upload_stream_with_tus(
         )
 
     offset = 0
-    async for chunk in upstream.aiter_bytes(_TUS_CHUNK_BYTES):
-        if not chunk:
-            continue
-        next_offset = offset + len(chunk)
-        if next_offset > size:
-            raise RuntimeError("Downloaded model exceeded its verified size.")
-        response = await client.patch(
-            upload_url,
-            headers={
-                **headers,
-                "Tus-Resumable": "1.0.0",
-                "Upload-Offset": str(offset),
-                "Content-Type": "application/offset+octet-stream",
-                "Content-Length": str(len(chunk)),
-            },
-            content=chunk,
-        )
-        if response.status_code != 204:
-            raise _provider_error(response, "resumable upload chunk")
-        received_offset = response.headers.get("Upload-Offset")
-        if received_offset != str(next_offset):
-            raise HTTPException(
-                status_code=502,
-                detail="Cloud storage returned an unexpected upload offset.",
+    try:
+        async for chunk in upstream.aiter_bytes(_TUS_CHUNK_BYTES):
+            if not chunk:
+                continue
+            next_offset = offset + len(chunk)
+            if next_offset > size:
+                raise RuntimeError("Downloaded model exceeded its verified size.")
+            response = await client.patch(
+                upload_url,
+                headers={
+                    **headers,
+                    "Tus-Resumable": "1.0.0",
+                    "Upload-Offset": str(offset),
+                    "Content-Type": "application/offset+octet-stream",
+                    "Content-Length": str(len(chunk)),
+                },
+                content=chunk,
             )
-        offset = next_offset
+            if response.status_code != 204:
+                raise _provider_error(response, "resumable upload chunk")
+            received_offset = response.headers.get("Upload-Offset")
+            if received_offset != str(next_offset):
+                raise HTTPException(
+                    status_code=502,
+                    detail="Cloud storage returned an unexpected upload offset.",
+                )
+            offset = next_offset
 
-    if offset != size:
-        raise RuntimeError(
-            "Downloaded model did not match its verified size."
-        )
+        if offset != size:
+            raise RuntimeError(
+                "Downloaded model did not match its verified size."
+            )
+    except Exception:
+        # The TUS termination extension discards any partially uploaded chunks.
+        try:
+            await client.delete(
+                upload_url,
+                headers={
+                    **headers,
+                    "Tus-Resumable": "1.0.0",
+                },
+            )
+        except Exception:
+            pass
+        raise
     return upload_url
 
 
@@ -425,6 +439,7 @@ def create_cloud_model_storage_router() -> APIRouter:
             )
             reservation = reserve_response.json()
             reservation_id = str(reservation).strip('"')
+            tus_upload_url: str | None = None
             try:
                 safe_file = "/".join(
                     quote(part, safe="") for part in file_name.split("/")
@@ -489,11 +504,10 @@ def create_cloud_model_storage_router() -> APIRouter:
             except Exception:
                 # A failed transfer must release the reserved quota and remove
                 # any partial TUS session or completed private object.
-                upload_url = locals().get("tus_upload_url")
-                if upload_url:
+                if tus_upload_url:
                     try:
                         await client.delete(
-                            upload_url,
+                            tus_upload_url,
                             headers={
                                 **admin_headers,
                                 "Tus-Resumable": "1.0.0",
