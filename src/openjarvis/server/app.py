@@ -20,6 +20,9 @@ from openjarvis.server.analytics_routes import (
     router as analytics_router,
 )
 from openjarvis.server.api_routes import include_all_routes
+from openjarvis.server.cloud_model_storage_router import (
+    create_cloud_model_storage_router,
+)
 from openjarvis.server.comparison import comparison_router
 from openjarvis.server.connectors_router import create_connectors_router
 from openjarvis.server.dashboard import dashboard_router
@@ -27,6 +30,7 @@ from openjarvis.server.digest_routes import create_digest_router
 from openjarvis.server.github_repository_router import create_github_repository_router
 from openjarvis.server.research_router import router as research_router
 from openjarvis.server.routes import router
+from openjarvis.server.update_center_router import router as update_center_router
 from openjarvis.server.upload_router import router as upload_router
 
 logger = logging.getLogger(__name__)
@@ -116,11 +120,19 @@ def _attach_youtube_tools_to_agent(agent) -> list[str]:
             "call youtube_video_info. When asked to open or share a video, call "
             "youtube_open_video."
         )
-        current_prompt = getattr(agent, "_system_prompt", None)
-        if isinstance(current_prompt, str) and instruction not in current_prompt:
-            agent._system_prompt = (
-                current_prompt.rstrip() + "\n\n" + instruction
-            ).strip()
+        # NativeReActAgent builds its system prompt on every run from
+        # _skill_few_shot_examples. Put the routing guidance there so it is
+        # actually present in the prompt sent to the model.
+        skill_examples = getattr(agent, "_skill_few_shot_examples", None)
+        if isinstance(skill_examples, list):
+            if instruction not in skill_examples:
+                skill_examples.append(instruction)
+        else:
+            current_prompt = getattr(agent, "_system_prompt", None)
+            if isinstance(current_prompt, str) and instruction not in current_prompt:
+                agent._system_prompt = (
+                    current_prompt.rstrip() + "\n\n" + instruction
+                ).strip()
 
         attached = sorted({name for name, _ in expected}.intersection(executor_tools))
         logger.info(
@@ -132,6 +144,167 @@ def _attach_youtube_tools_to_agent(agent) -> list[str]:
     except Exception:
         logger.exception(
             "Could not attach YouTube Agent tools to the live server agent"
+        )
+        return []
+
+
+_GITHUB_REPOSITORY_TOOL_NAMES = (
+    "github_repository_list_files",
+    "github_repository_read_file",
+    "github_repository_create_branch",
+    "github_repository_update_file",
+    "github_repository_create_pull_request",
+    "github_actions_dispatch",
+    "github_repository_list_issues",
+    "github_repository_list_pull_requests",
+    "github_actions_list_runs",
+    "github_actions_get_run_jobs",
+    "github_actions_get_job_logs",
+    "github_repository_get_issue",
+    "github_repository_get_pull_request",
+)
+
+
+def _attach_github_repository_tools_to_agent(agent) -> list[str]:
+    """Attach the GitHub Repository Agent tools to the live chat runtime.
+
+    Tool registration alone only makes tools discoverable in the settings
+    catalogue. Chat tool-calling also needs the same instances in both the
+    model-facing declaration list and ToolExecutor's dispatch table. The
+    tools retain their existing tenant, repository allowlist, permission
+    prompt, and per-action authorization checks.
+    """
+    if agent is None:
+        return []
+
+    try:
+        import openjarvis.tools.github_repository as github_repository_tools
+        from openjarvis.core.registry import ToolRegistry
+
+        tool_classes = {
+            "github_repository_list_files": (
+                github_repository_tools.GitHubRepositoryListFilesTool
+            ),
+            "github_repository_read_file": (
+                github_repository_tools.GitHubRepositoryReadFileTool
+            ),
+            "github_repository_create_branch": (
+                github_repository_tools.GitHubRepositoryCreateBranchTool
+            ),
+            "github_repository_update_file": (
+                github_repository_tools.GitHubRepositoryUpdateFileTool
+            ),
+            "github_repository_create_pull_request": (
+                github_repository_tools.GitHubRepositoryCreatePullRequestTool
+            ),
+            "github_actions_dispatch": (
+                github_repository_tools.GitHubActionsDispatchTool
+            ),
+            "github_repository_list_issues": (
+                github_repository_tools.GitHubRepositoryListIssuesTool
+            ),
+            "github_repository_list_pull_requests": (
+                github_repository_tools.GitHubRepositoryListPullRequestsTool
+            ),
+            "github_actions_list_runs": (
+                github_repository_tools.GitHubActionsListRunsTool
+            ),
+            "github_actions_get_run_jobs": (
+                github_repository_tools.GitHubActionsGetRunJobsTool
+            ),
+            "github_actions_get_job_logs": (
+                github_repository_tools.GitHubActionsGetJobLogsTool
+            ),
+            "github_repository_get_issue": (
+                github_repository_tools.GitHubRepositoryGetIssueTool
+            ),
+            "github_repository_get_pull_request": (
+                github_repository_tools.GitHubRepositoryGetPullRequestTool
+            ),
+        }
+
+        agent_tools = getattr(agent, "_tools", None)
+        executor = getattr(agent, "_executor", None)
+        executor_tools = getattr(executor, "_tools", None)
+        if not isinstance(agent_tools, list) or not isinstance(executor_tools, dict):
+            logger.warning(
+                "GitHub Repository Agent could not attach to %s: "
+                "agent_tools=%s, executor_tools=%s",
+                getattr(agent, "agent_id", type(agent).__name__),
+                type(agent_tools).__name__,
+                type(executor_tools).__name__,
+            )
+            return []
+
+        agent_tool_indices = {}
+        for index, tool in enumerate(agent_tools):
+            name = getattr(getattr(tool, "spec", None), "name", None)
+            if name:
+                agent_tool_indices[name] = index
+
+        attached = []
+        missing = []
+        for name in _GITHUB_REPOSITORY_TOOL_NAMES:
+            index = agent_tool_indices.get(name)
+            existing_agent_tool = agent_tools[index] if index is not None else None
+            # Prefer the executor's already-authorized instance if present,
+            # then mirror that exact instance into the model declaration list.
+            tool = executor_tools.get(name) or existing_agent_tool
+            if tool is None:
+                if ToolRegistry.contains(name):
+                    tool = ToolRegistry.create(name)
+                else:
+                    tool = tool_classes[name]()
+            if index is None:
+                agent_tool_indices[name] = len(agent_tools)
+                agent_tools.append(tool)
+            else:
+                agent_tools[index] = tool
+            # Update the existing executor dispatch table in place. This keeps
+            # its configured confirmation, capability, rate-limit, and audit
+            # policy objects intact.
+            executor_tools[name] = tool
+            attached.append(name)
+
+        if missing:
+            logger.error(
+                "GitHub Repository Agent tools missing from ToolRegistry: %s",
+                ", ".join(missing),
+            )
+
+        instruction = (
+            "GitHub Repository Agent instructions: When the user asks to inspect "
+            "the connected GitHub repository, list files, read source files, "
+            "review issues or pull requests, or inspect GitHub Actions, use the "
+            "matching github_repository_* or github_actions_* tool. Do not answer "
+            "from web search or memory as though the repository was read. Report "
+            "tool errors and permission requests honestly. Never claim that a "
+            "repository change was made unless the corresponding tool confirms it."
+        )
+        # NativeReActAgent rebuilds its system prompt for every run from
+        # _skill_few_shot_examples. Add the instruction there when available,
+        # so the model actually receives the repository-tool routing guidance.
+        skill_examples = getattr(agent, "_skill_few_shot_examples", None)
+        if isinstance(skill_examples, list):
+            if instruction not in skill_examples:
+                skill_examples.append(instruction)
+        else:
+            current_prompt = getattr(agent, "_system_prompt", None)
+            if isinstance(current_prompt, str) and instruction not in current_prompt:
+                agent._system_prompt = (
+                    current_prompt.rstrip() + "\n\n" + instruction
+                ).strip()
+
+        logger.info(
+            "GitHub Repository Agent runtime attached %d/%d tools to %s",
+            len(attached),
+            len(_GITHUB_REPOSITORY_TOOL_NAMES),
+            getattr(agent, "agent_id", type(agent).__name__),
+        )
+        return attached
+    except Exception:
+        logger.exception(
+            "Could not attach GitHub Repository Agent tools to the live chat runtime"
         )
         return []
 
@@ -352,6 +525,7 @@ def create_app(
     # Final application-boundary attachment: update both agent._tools (model
     # tool declarations) and agent._executor._tools (actual dispatch table).
     youtube_runtime_tools = _attach_youtube_tools_to_agent(agent)
+    github_repository_runtime_tools = _attach_github_repository_tools_to_agent(agent)
 
     app = FastAPI(
         title="OpenJarvis API",
@@ -406,6 +580,7 @@ def create_app(
     app.state.model = model
     app.state.agent = agent
     app.state.youtube_agent_runtime_tools = list(youtube_runtime_tools)
+    app.state.github_repository_runtime_tools = list(github_repository_runtime_tools)
     app.state.bus = bus
     app.state.engine_name = engine_name
     app.state.agent_name = agent_name or (
@@ -699,6 +874,8 @@ def create_app(
 
     app.include_router(create_google_auth_router(api_key))
     app.include_router(create_sync_router())
+    app.include_router(create_cloud_model_storage_router())
+    app.include_router(update_center_router)
     app.include_router(router)
     app.include_router(dashboard_router)
     app.include_router(comparison_router)

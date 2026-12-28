@@ -38,6 +38,8 @@ import {
   type InferenceSource,
   type MemoryStats,
 } from '../lib/api';
+import { CloudModelLibrary } from '../components/CloudModelLibrary';
+import { UpdateCenter } from '../components/UpdateCenter';
 import { isAutoUpdateDisabled, setAutoUpdateDisabled } from '../components/Desktop/UpdateChecker';
 
 const CLOUD_KEY_STATUS_CHANGED = 'openjarvis-cloud-key-status-changed';
@@ -779,6 +781,7 @@ export function SettingsPage() {
             <div className="text-xs mt-2 px-1" style={{ color: 'var(--color-text-tertiary)' }}>
               Run <code className="px-1 py-0.5 rounded text-[11px]" style={{ background: 'var(--color-bg-tertiary)' }}>ollama pull &lt;model-name&gt;</code> in your terminal to add more models
             </div>
+            <CloudModelLibrary />
             <SettingRow label="Cloud providers" description="Green dot means API key is configured">
               <div className="flex flex-wrap gap-3">
                 <CloudProviderStatus label="OpenAI" keyName="OPENAI_API_KEY" />
@@ -787,6 +790,11 @@ export function SettingsPage() {
                 <CloudProviderStatus label="Atlas Cloud" keyName="ATLASCLOUD_API_KEY" />
               </div>
             </SettingRow>
+          </Section>
+
+          {/* Update Center */}
+          <Section title="Update Center">
+            <UpdateCenter />
           </Section>
 
           {/* API Keys */}
