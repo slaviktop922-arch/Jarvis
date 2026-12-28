@@ -178,8 +178,24 @@ def _attach_github_repository_tools_to_agent(agent) -> list[str]:
         return []
 
     try:
-        import openjarvis.tools.github_repository  # noqa: F401
+        import openjarvis.tools.github_repository as github_repository_tools
         from openjarvis.core.registry import ToolRegistry
+
+        tool_classes = {
+            "github_repository_list_files": github_repository_tools.GitHubRepositoryListFilesTool,
+            "github_repository_read_file": github_repository_tools.GitHubRepositoryReadFileTool,
+            "github_repository_create_branch": github_repository_tools.GitHubRepositoryCreateBranchTool,
+            "github_repository_update_file": github_repository_tools.GitHubRepositoryUpdateFileTool,
+            "github_repository_create_pull_request": github_repository_tools.GitHubRepositoryCreatePullRequestTool,
+            "github_actions_dispatch": github_repository_tools.GitHubActionsDispatchTool,
+            "github_repository_list_issues": github_repository_tools.GitHubRepositoryListIssuesTool,
+            "github_repository_list_pull_requests": github_repository_tools.GitHubRepositoryListPullRequestsTool,
+            "github_actions_list_runs": github_repository_tools.GitHubActionsListRunsTool,
+            "github_actions_get_run_jobs": github_repository_tools.GitHubActionsGetRunJobsTool,
+            "github_actions_get_job_logs": github_repository_tools.GitHubActionsGetJobLogsTool,
+            "github_repository_get_issue": github_repository_tools.GitHubRepositoryGetIssueTool,
+            "github_repository_get_pull_request": github_repository_tools.GitHubRepositoryGetPullRequestTool,
+        }
 
         agent_tools = getattr(agent, "_tools", None)
         executor = getattr(agent, "_executor", None)
@@ -203,16 +219,16 @@ def _attach_github_repository_tools_to_agent(agent) -> list[str]:
         attached = []
         missing = []
         for name in _GITHUB_REPOSITORY_TOOL_NAMES:
-            if not ToolRegistry.contains(name):
-                missing.append(name)
-                continue
             index = agent_tool_indices.get(name)
             existing_agent_tool = agent_tools[index] if index is not None else None
             # Prefer the executor's already-authorized instance if present,
             # then mirror that exact instance into the model declaration list.
             tool = executor_tools.get(name) or existing_agent_tool
             if tool is None:
-                tool = ToolRegistry.create(name)
+                if ToolRegistry.contains(name):
+                    tool = ToolRegistry.create(name)
+                else:
+                    tool = tool_classes[name]()
             if index is None:
                 agent_tool_indices[name] = len(agent_tools)
                 agent_tools.append(tool)
@@ -239,11 +255,19 @@ def _attach_github_repository_tools_to_agent(agent) -> list[str]:
             "tool errors and permission requests honestly. Never claim that a "
             "repository change was made unless the corresponding tool confirms it."
         )
-        current_prompt = getattr(agent, "_system_prompt", None)
-        if isinstance(current_prompt, str) and instruction not in current_prompt:
-            agent._system_prompt = (
-                current_prompt.rstrip() + "\n\n" + instruction
-            ).strip()
+        # NativeReActAgent rebuilds its system prompt for every run from
+        # _skill_few_shot_examples. Add the instruction there when available,
+        # so the model actually receives the repository-tool routing guidance.
+        skill_examples = getattr(agent, "_skill_few_shot_examples", None)
+        if isinstance(skill_examples, list):
+            if instruction not in skill_examples:
+                skill_examples.append(instruction)
+        else:
+            current_prompt = getattr(agent, "_system_prompt", None)
+            if isinstance(current_prompt, str) and instruction not in current_prompt:
+                agent._system_prompt = (
+                    current_prompt.rstrip() + "\n\n" + instruction
+                ).strip()
 
         logger.info(
             "GitHub Repository Agent runtime attached %d/%d tools to %s",
