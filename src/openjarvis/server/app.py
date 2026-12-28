@@ -184,12 +184,11 @@ def _attach_github_repository_tools_to_agent(agent) -> list[str]:
             )
             return []
 
-        by_name = {}
-        for tool in agent_tools:
+        agent_tool_indices = {}
+        for index, tool in enumerate(agent_tools):
             name = getattr(getattr(tool, "spec", None), "name", None)
             if name:
-                by_name[name] = tool
-        by_name.update(executor_tools)
+                agent_tool_indices[name] = index
 
         attached = []
         missing = []
@@ -197,14 +196,18 @@ def _attach_github_repository_tools_to_agent(agent) -> list[str]:
             if not ToolRegistry.contains(name):
                 missing.append(name)
                 continue
-            tool = by_name.get(name)
+            index = agent_tool_indices.get(name)
+            existing_agent_tool = agent_tools[index] if index is not None else None
+            # Prefer the executor's already-authorized instance if present,
+            # then mirror that exact instance into the model declaration list.
+            tool = executor_tools.get(name) or existing_agent_tool
             if tool is None:
                 tool = ToolRegistry.create(name)
-            if not any(
-                getattr(getattr(item, "spec", None), "name", None) == name
-                for item in agent_tools
-            ):
+            if index is None:
+                agent_tool_indices[name] = len(agent_tools)
                 agent_tools.append(tool)
+            else:
+                agent_tools[index] = tool
             # Update the existing executor dispatch table in place. This keeps
             # its configured confirmation, capability, rate-limit, and audit
             # policy objects intact.
