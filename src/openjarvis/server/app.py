@@ -20,15 +20,17 @@ from openjarvis.server.analytics_routes import (
     router as analytics_router,
 )
 from openjarvis.server.api_routes import include_all_routes
+from openjarvis.server.cloud_model_storage_router import (
+    create_cloud_model_storage_router,
+)
 from openjarvis.server.comparison import comparison_router
 from openjarvis.server.connectors_router import create_connectors_router
 from openjarvis.server.dashboard import dashboard_router
 from openjarvis.server.digest_routes import create_digest_router
 from openjarvis.server.github_repository_router import create_github_repository_router
-from openjarvis.server.cloud_model_storage_router import create_cloud_model_storage_router
-from openjarvis.server.update_center_router import router as update_center_router
 from openjarvis.server.research_router import router as research_router
 from openjarvis.server.routes import router
+from openjarvis.server.update_center_router import router as update_center_router
 from openjarvis.server.upload_router import router as upload_router
 
 logger = logging.getLogger(__name__)
@@ -243,7 +245,9 @@ def _attach_github_repository_tools_to_agent(agent) -> list[str]:
         )
         return attached
     except Exception:
-        logger.exception("Could not attach GitHub Repository Agent tools to the live chat runtime")
+        logger.exception(
+            "Could not attach GitHub Repository Agent tools to the live chat runtime"
+        )
         return []
 
 
