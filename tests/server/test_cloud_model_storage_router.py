@@ -5,7 +5,6 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-
 from fastapi import HTTPException
 
 from openjarvis.server import cloud_model_storage_router as storage
