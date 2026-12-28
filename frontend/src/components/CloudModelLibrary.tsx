@@ -75,6 +75,11 @@ export function CloudModelLibrary() {
     [quota],
   );
 
+  const selectedFileInfo = files.find(file => file.name === selectedFile);
+  const selectedFileTooLargeForQuota = !!selectedFileInfo
+    && quota !== null
+    && selectedFileInfo.size > quota.available_bytes;
+
   const search = async () => {
     setSearching(true);
     setError('');
@@ -246,8 +251,21 @@ export function CloudModelLibrary() {
                   </option>
                 ))}
               </select>
+              {selectedFileTooLargeForQuota && (
+                <p className="w-full text-xs" style={{ color: 'var(--color-error)' }}>
+                  This file is larger than the remaining cloud storage space.
+                  Delete another stored model or choose a smaller file.
+                </p>
+              )}
               <button type="button" onClick={() => void download()}
-                disabled={!selectedFile || !!busyFile || storedKeys.has(selected + '|' + selectedFile) || !files.find(f => f.name === selectedFile)?.size}
+                disabled={
+                  !selectedFile
+                  || !!busyFile
+                  || !quota
+                  || storedKeys.has(selected + '|' + selectedFile)
+                  || !selectedFileInfo?.size
+                  || selectedFileTooLargeForQuota
+                }
                 className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm disabled:opacity-40"
                 style={{ background: 'var(--color-accent)', color: '#fff' }}>
                 <Download size={14} /> {busyFile ? 'Downloading…' : 'Save to cloud'}
