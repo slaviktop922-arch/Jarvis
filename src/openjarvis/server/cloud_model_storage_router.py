@@ -20,8 +20,6 @@ from pydantic import BaseModel, Field
 
 from openjarvis.core.paths import get_tenant_subject
 
-router = APIRouter(prefix="/api/cloud-storage", tags=["cloud-storage"])
-
 QUOTA_BYTES = 5 * 1024 * 1024 * 1024
 _BUCKET_DEFAULT = "private-model-library"
 _MODEL_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -181,7 +179,8 @@ async def _list_rows(
 
 
 def create_cloud_model_storage_router() -> APIRouter:
-    @router.get("/quota")
+    cloud_router = APIRouter(prefix="/api/cloud-storage", tags=["cloud-storage"])
+    @cloud_router.get("/quota")
     async def quota(request: Request) -> dict[str, Any]:
         subject = _subject(request)
         base_url, service_key, _ = _config()
@@ -201,7 +200,7 @@ def create_cloud_model_storage_router() -> APIRouter:
             "storage": "private",
         }
 
-    @router.post("/models/download")
+    @cloud_router.post("/models/download")
     async def download_model(
         body: ModelDownloadRequest, request: Request
     ) -> dict[str, Any]:
@@ -427,7 +426,7 @@ def create_cloud_model_storage_router() -> APIRouter:
                 },
             }
 
-    @router.delete("/models/{file_id}")
+    @cloud_router.delete("/models/{file_id}")
     async def delete_model(file_id: str, request: Request) -> dict[str, Any]:
         subject = _subject(request)
         try:
@@ -486,4 +485,4 @@ def create_cloud_model_storage_router() -> APIRouter:
             "freed_bytes": int(row.get("size_bytes") or 0),
         }
 
-    return router
+    return cloud_router
