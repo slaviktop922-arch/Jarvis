@@ -25,6 +25,8 @@ from openjarvis.server.connectors_router import create_connectors_router
 from openjarvis.server.dashboard import dashboard_router
 from openjarvis.server.digest_routes import create_digest_router
 from openjarvis.server.github_repository_router import create_github_repository_router
+from openjarvis.server.cloud_model_storage_router import create_cloud_model_storage_router
+from openjarvis.server.update_center_router import router as update_center_router
 from openjarvis.server.research_router import router as research_router
 from openjarvis.server.routes import router
 from openjarvis.server.upload_router import router as upload_router
@@ -133,6 +135,112 @@ def _attach_youtube_tools_to_agent(agent) -> list[str]:
         logger.exception(
             "Could not attach YouTube Agent tools to the live server agent"
         )
+        return []
+
+
+_GITHUB_REPOSITORY_TOOL_NAMES = (
+    "github_repository_list_files",
+    "github_repository_read_file",
+    "github_repository_create_branch",
+    "github_repository_update_file",
+    "github_repository_create_pull_request",
+    "github_actions_dispatch",
+    "github_repository_list_issues",
+    "github_repository_list_pull_requests",
+    "github_actions_list_runs",
+    "github_actions_get_run_jobs",
+    "github_actions_get_job_logs",
+    "github_repository_get_issue",
+    "github_repository_get_pull_request",
+)
+
+
+def _attach_github_repository_tools_to_agent(agent) -> list[str]:
+    """Attach the GitHub Repository Agent tools to the live chat runtime.
+
+    Tool registration alone only makes tools discoverable in the settings
+    catalogue. Chat tool-calling also needs the same instances in both the
+    model-facing declaration list and ToolExecutor's dispatch table. The
+    tools retain their existing tenant, repository allowlist, permission
+    prompt, and per-action authorization checks.
+    """
+    if agent is None:
+        return []
+
+    try:
+        import openjarvis.tools.github_repository  # noqa: F401
+        from openjarvis.core.registry import ToolRegistry
+
+        agent_tools = getattr(agent, "_tools", None)
+        executor = getattr(agent, "_executor", None)
+        executor_tools = getattr(executor, "_tools", None)
+        if not isinstance(agent_tools, list) or not isinstance(executor_tools, dict):
+            logger.warning(
+                "GitHub Repository Agent could not attach to %s: "
+                "agent_tools=%s, executor_tools=%s",
+                getattr(agent, "agent_id", type(agent).__name__),
+                type(agent_tools).__name__,
+                type(executor_tools).__name__,
+            )
+            return []
+
+        by_name = {}
+        for tool in agent_tools:
+            name = getattr(getattr(tool, "spec", None), "name", None)
+            if name:
+                by_name[name] = tool
+        by_name.update(executor_tools)
+
+        attached = []
+        missing = []
+        for name in _GITHUB_REPOSITORY_TOOL_NAMES:
+            if not ToolRegistry.contains(name):
+                missing.append(name)
+                continue
+            tool = by_name.get(name)
+            if tool is None:
+                tool = ToolRegistry.create(name)
+            if not any(
+                getattr(getattr(item, "spec", None), "name", None) == name
+                for item in agent_tools
+            ):
+                agent_tools.append(tool)
+            # Update the existing executor dispatch table in place. This keeps
+            # its configured confirmation, capability, rate-limit, and audit
+            # policy objects intact.
+            executor_tools[name] = tool
+            attached.append(name)
+
+        if missing:
+            logger.error(
+                "GitHub Repository Agent tools missing from ToolRegistry: %s",
+                ", ".join(missing),
+            )
+
+        instruction = (
+            "GitHub Repository Agent instructions: When the user asks to inspect "
+            "the connected GitHub repository, list files, read source files, "
+            "review issues or pull requests, or inspect GitHub Actions, use the "
+            "matching github_repository_* or github_actions_* tool. Do not answer "
+            "from web search or memory as though the repository was read. Report "
+            "tool errors and permission requests honestly. Never claim that a "
+            "repository change was made unless the corresponding tool confirms it."
+        )
+        current_prompt = getattr(agent, "_system_prompt", None)
+        if isinstance(current_prompt, str) and instruction not in current_prompt:
+            agent._system_prompt = (
+                current_prompt.rstrip() + "\n\n" + instruction
+            ).strip()
+
+        logger.info(
+            "GitHub Repository Agent runtime attached %d/%d tools to %s",
+            len(attached),
+            len(_GITHUB_REPOSITORY_TOOL_NAMES),
+            getattr(agent, "agent_id", type(agent).__name__),
+        )
+        return attached
+    except Exception:
+        logger.exception("Could not attach GitHub Repository Agent tools to the live chat runtime")
         return []
 
 
@@ -352,6 +460,7 @@ def create_app(
     # Final application-boundary attachment: update both agent._tools (model
     # tool declarations) and agent._executor._tools (actual dispatch table).
     youtube_runtime_tools = _attach_youtube_tools_to_agent(agent)
+    github_repository_runtime_tools = _attach_github_repository_tools_to_agent(agent)
 
     app = FastAPI(
         title="OpenJarvis API",
@@ -406,6 +515,7 @@ def create_app(
     app.state.model = model
     app.state.agent = agent
     app.state.youtube_agent_runtime_tools = list(youtube_runtime_tools)
+    app.state.github_repository_runtime_tools = list(github_repository_runtime_tools)
     app.state.bus = bus
     app.state.engine_name = engine_name
     app.state.agent_name = agent_name or (
@@ -699,6 +809,8 @@ def create_app(
 
     app.include_router(create_google_auth_router(api_key))
     app.include_router(create_sync_router())
+    app.include_router(create_cloud_model_storage_router())
+    app.include_router(update_center_router)
     app.include_router(router)
     app.include_router(dashboard_router)
     app.include_router(comparison_router)
