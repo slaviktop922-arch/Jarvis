@@ -48,7 +48,11 @@ def test_github_attachment_reuses_executor_instance_in_both_tables():
 
     _attach_github_repository_tools_to_agent(agent)
 
-    matching = [tool for tool in agent._tools if _name(tool) == "github_repository_list_files"]
+    matching = [
+        tool
+        for tool in agent._tools
+        if _name(tool) == "github_repository_list_files"
+    ]
     assert len(matching) == 1
     assert matching[0] is executor_instance
     assert agent._executor._tools["github_repository_list_files"] is executor_instance
