@@ -54,8 +54,13 @@ def _config() -> tuple[str, str, str]:
                 "then apply the cloud model storage migration."
             ),
         )
-    if not base_url.startswith("https://") or not re.fullmatch(r"[A-Za-z0-9_-]{3,100}", bucket):
-        raise HTTPException(status_code=503, detail="Cloud storage configuration is invalid.")
+    if not base_url.startswith("https://") or not re.fullmatch(
+        r"[A-Za-z0-9_-]{3,100}", bucket
+    ):
+        raise HTTPException(
+            status_code=503,
+            detail="Cloud storage configuration is invalid.",
+        )
     return base_url, service_key, bucket
 
 
@@ -86,27 +91,45 @@ def _validated_model_file(model_id: str, file_name: str) -> tuple[str, str]:
     if (
         path.is_absolute()
         or not path.parts
-        or any(part in {"", ".", ".."} or not _FILE_PART_RE.fullmatch(part) for part in path.parts)
+        or any(
+            part in {"", ".", ".."} or not _FILE_PART_RE.fullmatch(part)
+            for part in path.parts
+        )
         or path.suffix.lower() != ".gguf"
     ):
-        raise HTTPException(status_code=400, detail="Only safe relative GGUF file paths are supported.")
+        raise HTTPException(
+            status_code=400,
+            detail="Only safe relative GGUF file paths are supported.",
+        )
     return model_id, path.as_posix()
 
 
 def _provider_error(response: httpx.Response, operation: str) -> HTTPException:
     body = response.text[:500].lower()
     if "quota_exceeded" in body or "cloud_storage_quota_exceeded" in body:
-        return HTTPException(status_code=413, detail="The 5 GB cloud storage quota would be exceeded.")
+        return HTTPException(
+            status_code=413,
+            detail="The 5 GB cloud storage quota would be exceeded.",
+        )
     if "already_exists" in body or response.status_code == 409:
-        return HTTPException(status_code=409, detail="This model file is already stored in your cloud.")
+        return HTTPException(
+            status_code=409,
+            detail="This model file is already stored in your cloud.",
+        )
     if response.status_code in {401, 403}:
         return HTTPException(
             status_code=503,
-            detail="Cloud storage credentials or bucket permissions are not configured correctly.",
+            detail=(
+                "Cloud storage credentials or bucket permissions are not configured "
+                "correctly."
+            ),
         )
     return HTTPException(
         status_code=502,
-        detail=f"Cloud storage provider failed during {operation} (HTTP {response.status_code}).",
+        detail=(
+            f"Cloud storage provider failed during {operation} "
+            f"(HTTP {response.status_code})."
+        ),
     )
 
 
@@ -150,7 +173,10 @@ async def _list_rows(
     )
     rows = response.json()
     if not isinstance(rows, list):
-        raise HTTPException(status_code=502, detail="Cloud storage returned invalid file metadata.")
+        raise HTTPException(
+            status_code=502,
+            detail="Cloud storage returned invalid file metadata.",
+        )
     return [row for row in rows if isinstance(row, dict)]
 
 
@@ -176,12 +202,20 @@ def create_cloud_model_storage_router() -> APIRouter:
         }
 
     @router.post("/models/download")
-    async def download_model(body: ModelDownloadRequest, request: Request) -> dict[str, Any]:
+    async def download_model(
+        body: ModelDownloadRequest, request: Request
+    ) -> dict[str, Any]:
         subject = _subject(request)
         model_id, file_name = _validated_model_file(body.model_id, body.file_name)
         base_url, service_key, bucket = _config()
         admin_headers = _headers(service_key)
-        timeout = httpx.Timeout(1800.0, connect=20.0, read=1800.0, write=1800.0, pool=20.0)
+        timeout = httpx.Timeout(
+            1800.0,
+            connect=20.0,
+            read=1800.0,
+            write=1800.0,
+            pool=20.0,
+        )
 
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
             # Verify the model is publicly readable and obtain the exact file size
@@ -192,15 +226,30 @@ def create_cloud_model_storage_router() -> APIRouter:
                 headers={"Accept": "application/json"},
             )
             if metadata_response.status_code == 404:
-                raise HTTPException(status_code=404, detail="Hugging Face model was not found or is private.")
+                raise HTTPException(
+                    status_code=404,
+                    detail="Hugging Face model was not found or is private.",
+                )
             if not metadata_response.is_success:
-                raise HTTPException(status_code=502, detail="Could not verify Hugging Face model metadata.")
+                raise HTTPException(
+                    status_code=502,
+                    detail="Could not verify Hugging Face model metadata.",
+                )
             metadata = metadata_response.json()
-            if not isinstance(metadata, dict) or metadata.get("gated") not in (None, False, "false"):
-                raise HTTPException(status_code=403, detail="Gated models cannot be copied to cloud storage.")
+            if (
+                not isinstance(metadata, dict)
+                or metadata.get("gated") not in (None, False, "false")
+            ):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Gated models cannot be copied to cloud storage.",
+                )
             siblings = metadata.get("siblings")
             if not isinstance(siblings, list):
-                raise HTTPException(status_code=502, detail="Hugging Face returned invalid model metadata.")
+                raise HTTPException(
+                    status_code=502,
+                    detail="Hugging Face returned invalid model metadata.",
+                )
             selected = next(
                 (
                     item for item in siblings
@@ -209,27 +258,44 @@ def create_cloud_model_storage_router() -> APIRouter:
                 None,
             )
             if selected is None:
-                raise HTTPException(status_code=404, detail="The selected GGUF file does not exist in this model.")
+                raise HTTPException(
+                    status_code=404,
+                    detail="The selected GGUF file does not exist in this model.",
+                )
             lfs = selected.get("lfs") if isinstance(selected.get("lfs"), dict) else {}
             size = lfs.get("size") if isinstance(lfs, dict) else None
             if not isinstance(size, int):
                 size = selected.get("size")
             if not isinstance(size, int) or size <= 0:
-                raise HTTPException(status_code=422, detail="Hugging Face did not provide a reliable file size.")
+                raise HTTPException(
+                    status_code=422,
+                    detail="Hugging Face did not provide a reliable file size.",
+                )
             if size > QUOTA_BYTES:
-                raise HTTPException(status_code=413, detail="This file is larger than the entire 5 GB cloud quota.")
+                raise HTTPException(
+                    status_code=413,
+                    detail="This file is larger than the entire 5 GB cloud quota.",
+                )
             digest = lfs.get("oid") if isinstance(lfs, dict) else None
-            if not isinstance(digest, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", digest):
+            if not isinstance(digest, str) or not re.fullmatch(
+                r"[a-fA-F0-9]{64}", digest
+            ):
                 digest = None
 
             existing = [
-                row for row in await _list_rows(client, base_url, admin_headers, subject)
+                row
+                for row in await _list_rows(
+                    client, base_url, admin_headers, subject
+                )
                 if row.get("model_id") == model_id
                 and row.get("file_name") == file_name
                 and row.get("status") in {"pending", "ready"}
             ]
             if existing:
-                raise HTTPException(status_code=409, detail="This model file is already stored in your cloud.")
+                raise HTTPException(
+                    status_code=409,
+                    detail="This model file is already stored in your cloud.",
+                )
 
             owner_hash = hashlib.sha256(subject.encode("utf-8")).hexdigest()[:32]
             object_path = f"{owner_hash}/{uuid.uuid4().hex}/{file_name}"
@@ -250,22 +316,40 @@ def create_cloud_model_storage_router() -> APIRouter:
             reservation = reserve_response.json()
             reservation_id = str(reservation).strip('"')
             try:
-                safe_file = "/".join(quote(part, safe="") for part in file_name.split("/"))
-                download_url = f"https://huggingface.co/{safe_model}/resolve/main/{safe_file}"
-                storage_url = f"{base_url}/storage/v1/object/{quote(bucket, safe='')}/{quote(object_path, safe='/')}"
+                safe_file = "/".join(
+                    quote(part, safe="") for part in file_name.split("/")
+                )
+                download_url = (
+                    f"https://huggingface.co/{safe_model}/resolve/main/{safe_file}"
+                )
+                storage_url = (
+                    f"{base_url}/storage/v1/object/"
+                    f"{quote(bucket, safe='')}/{quote(object_path, safe='/')}"
+                )
                 async with client.stream(
                     "GET",
                     download_url,
-                    headers={"Accept": "application/octet-stream"},
+                    headers={
+                        "Accept": "application/octet-stream",
+                        "Accept-Encoding": "identity",
+                    },
                 ) as upstream:
                     if not upstream.is_success:
                         raise HTTPException(
                             status_code=502,
-                            detail=f"Hugging Face file download failed (HTTP {upstream.status_code}).",
+                            detail=(
+                                "Hugging Face file download failed "
+                                f"(HTTP {upstream.status_code})."
+                            ),
                         )
                     upstream_size = upstream.headers.get("content-length")
                     if upstream_size and upstream_size.isdigit() and int(upstream_size) != size:
-                        raise HTTPException(status_code=409, detail="Model file size changed after metadata verification.")
+                        raise HTTPException(
+                            status_code=409,
+                            detail=(
+                                "Model file size changed after metadata verification."
+                            ),
+                        )
 
                     sent = 0
 
@@ -274,7 +358,9 @@ def create_cloud_model_storage_router() -> APIRouter:
                         async for chunk in upstream.aiter_bytes(1024 * 1024):
                             sent += len(chunk)
                             if sent > size:
-                                raise RuntimeError("Downloaded model exceeded its verified size.")
+                                raise RuntimeError(
+                                    "Downloaded model exceeded its verified size."
+                                )
                             yield chunk
 
                     upload_headers = {
@@ -291,7 +377,9 @@ def create_cloud_model_storage_router() -> APIRouter:
                     if not uploaded.is_success:
                         raise _provider_error(uploaded, "model upload")
                     if sent != size:
-                        raise RuntimeError("Downloaded model did not match its verified size.")
+                        raise RuntimeError(
+                            "Downloaded model did not match its verified size."
+                        )
 
                 await _rest_request(
                     client,
@@ -315,7 +403,10 @@ def create_cloud_model_storage_router() -> APIRouter:
                     await client.delete(
                         f"{base_url}/rest/v1/cloud_model_files",
                         headers=admin_headers,
-                        params={"id": f"eq.{reservation_id}", "owner_id": f"eq.{subject}"},
+                        params={
+                            "id": f"eq.{reservation_id}",
+                            "owner_id": f"eq.{subject}",
+                        },
                     )
                 except Exception:
                     pass
@@ -338,7 +429,10 @@ def create_cloud_model_storage_router() -> APIRouter:
         try:
             normalized_id = str(uuid.UUID(file_id))
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail="Invalid cloud model file ID.") from exc
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid cloud model file ID.",
+            ) from exc
         base_url, service_key, bucket = _config()
         admin_headers = _headers(service_key)
         timeout = httpx.Timeout(30.0, connect=10.0)
@@ -357,12 +451,21 @@ def create_cloud_model_storage_router() -> APIRouter:
             )
             rows = response.json()
             if not isinstance(rows, list) or not rows:
-                raise HTTPException(status_code=404, detail="Cloud model file was not found.")
+                raise HTTPException(
+                    status_code=404,
+                    detail="Cloud model file was not found.",
+                )
             row = rows[0]
             object_path = str(row.get("object_path") or "")
             if not object_path:
-                raise HTTPException(status_code=502, detail="Cloud model metadata is incomplete.")
-            storage_url = f"{base_url}/storage/v1/object/{quote(bucket, safe='')}/{quote(object_path, safe='/')}"
+                raise HTTPException(
+                    status_code=502,
+                    detail="Cloud model metadata is incomplete.",
+                )
+            storage_url = (
+                f"{base_url}/storage/v1/object/"
+                f"{quote(bucket, safe='')}/{quote(object_path, safe='/')}"
+            )
             deleted = await client.delete(storage_url, headers=admin_headers)
             if not deleted.is_success and deleted.status_code != 404:
                 raise _provider_error(deleted, "model deletion")
@@ -373,6 +476,10 @@ def create_cloud_model_storage_router() -> APIRouter:
                 headers=admin_headers,
                 params={"id": f"eq.{normalized_id}", "owner_id": f"eq.{subject}"},
             )
-        return {"status": "deleted", "id": normalized_id, "freed_bytes": int(row.get("size_bytes") or 0)}
+        return {
+            "status": "deleted",
+            "id": normalized_id,
+            "freed_bytes": int(row.get("size_bytes") or 0),
+        }
 
     return router
